@@ -1,0 +1,7 @@
+{
+  "feature_order": [
+    "soil_moisture",
+    "temperature",
+    "humidity"
+  ]
+}

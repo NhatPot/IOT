@@ -1,0 +1,22 @@
+{
+  "module": "B",
+  "algorithm": "LinearRegression",
+  "dataset": "DS2",
+  "target": "soil_after_30m",
+  "train_rows": 765,
+  "test_rows": 192,
+  "feature_order": [
+    "soil_now",
+    "temperature",
+    "humidity",
+    "soil_30m_ago",
+    "soil_60m_ago",
+    "soil_change_30m",
+    "rolling_mean_3",
+    "rolling_std_3",
+    "hour_of_day"
+  ],
+  "mae": 1.1877497400260104,
+  "rmse": 2.4781321535040357,
+  "r2": 0.8825342983441591
+}

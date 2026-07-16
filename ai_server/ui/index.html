@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#061712">
+  <title>Smart Irrigation AI</title>
+  <link rel="stylesheet" href="/ui/styles.css">
+</head>
+<body>
+  <div class="ambient ambient-a"></div>
+  <div class="ambient ambient-b"></div>
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><path d="M12 21v-8m0 0C8 13 5.5 10.5 5 6c4.5 0 7 2.2 7 7Zm0 0c0-4.2 2.6-6.7 7-7-.2 4.5-2.7 7-7 7Z"/></svg>
+        </div>
+        <div>
+          <h1>Smart Irrigation AI</h1>
+          <p>ESP32 · DHT11 · Capacitive Soil Moisture · Module A–G</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="live-pill"><span id="status-dot" class="status-dot"></span><span id="connection">Đang kết nối AI Server</span></div>
+        <div class="updated" id="updated">Chưa có dữ liệu</div>
+      </div>
+    </header>
+
+    <section class="primary-grid" aria-label="Thông số hiện tại">
+      <article class="metric-card cyan-card">
+        <div class="metric-top"><span class="metric-label">Nhiệt độ không khí</span><span class="metric-icon">°C</span></div>
+        <div class="metric-value"><span id="temperature">--</span><small>°C</small></div>
+        <div class="metric-foot"><span id="dht-state" class="mini-dot"></span>DHT11 đang hoạt động</div>
+      </article>
+      <article class="metric-card blue-card">
+        <div class="metric-top"><span class="metric-label">Độ ẩm không khí</span><span class="metric-icon">RH</span></div>
+        <div class="metric-value"><span id="humidity">--</span><small>%</small></div>
+        <div class="metric-foot">Relative humidity</div>
+      </article>
+      <article class="metric-card green-card">
+        <div class="metric-top"><span class="metric-label">Độ ẩm đất</span><span class="metric-icon">SOIL</span></div>
+        <div class="metric-value"><span id="soil">--</span><small>%</small></div>
+        <div class="metric-foot">Hiệu chuẩn cảm biến v1.2</div>
+      </article>
+      <article class="metric-card recommendation-card">
+        <div class="metric-top"><span class="metric-label">Khuyến nghị hiện tại</span><span class="model-tag">MODULE A</span></div>
+        <div id="need-now" class="recommendation">--</div>
+        <div class="probability-line"><span id="probability">Xác suất --</span><span id="probability-badge" class="confidence-badge">--</span></div>
+      </article>
+    </section>
+
+    <section class="prediction-grid" aria-label="Dự đoán AI">
+      <article class="prediction-card">
+        <div class="prediction-head"><span>Dự đoán sau 30 phút</span><span class="module-chip">B</span></div>
+        <div id="future30" class="prediction-value">--</div>
+        <div id="future30-note" class="prediction-note">Đang tích lũy lịch sử</div>
+      </article>
+      <article class="prediction-card">
+        <div class="prediction-head"><span>Dự đoán sau 60 phút</span><span class="module-chip">C</span></div>
+        <div id="future60" class="prediction-value">--</div>
+        <div id="future60-note" class="prediction-note">Đang tích lũy lịch sử</div>
+      </article>
+      <article class="prediction-card">
+        <div class="prediction-head"><span>Thời gian tới ngưỡng</span><span class="module-chip">E</span></div>
+        <div id="eta" class="prediction-value">--</div>
+        <div id="drying" class="prediction-note">Tốc độ khô: --</div>
+      </article>
+      <article class="prediction-card">
+        <div class="prediction-head"><span>Chất lượng cảm biến</span><span class="module-chip">G</span></div>
+        <div id="anomaly" class="prediction-value">--</div>
+        <div id="anomaly-score" class="prediction-note">Anomaly score: --</div>
+      </article>
+      <article class="history-card">
+        <div class="history-copy"><span>Dữ liệu lịch sử cho AI</span><strong id="history-time">0 / 60 phút</strong></div>
+        <div class="progress-track"><div id="history-progress" class="progress-fill"></div></div>
+        <span id="history-count" class="history-count">0 mẫu</span>
+      </article>
+    </section>
+
+    <section class="dashboard-grid">
+      <article class="panel chart-panel">
+        <div class="panel-head chart-head">
+          <div><span class="eyebrow">Dữ liệu thời gian thực</span><h2>Biểu đồ cảm biến</h2></div>
+          <div class="chart-controls">
+            <div class="series-switches" role="group" aria-label="Bật tắt chuỗi dữ liệu">
+              <button class="series-button active" data-series="soil"><span class="legend-dot soil-dot"></span>Đất %</button>
+              <button class="series-button active" data-series="temperature"><span class="legend-dot temp-dot"></span>Nhiệt độ</button>
+              <button class="series-button active" data-series="humidity"><span class="legend-dot humidity-dot"></span>Không khí %</button>
+            </div>
+            <select id="chart-range" aria-label="Số mẫu trên biểu đồ">
+              <option value="60">60 mẫu</option>
+              <option value="120" selected>120 mẫu</option>
+              <option value="240">240 mẫu</option>
+              <option value="480">480 mẫu</option>
+            </select>
+          </div>
+        </div>
+        <div class="chart-stage">
+          <canvas id="chart" aria-label="Biểu đồ nhiệt độ, độ ẩm không khí và độ ẩm đất"></canvas>
+          <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+          <div id="chart-empty" class="chart-empty">Đang chờ dữ liệu cảm biến…</div>
+        </div>
+        <div class="chart-footer"><span>Trục Y: 0–100</span><span>Đường nét đứt: ngưỡng đất DS2 <b id="threshold-inline">--</b></span></div>
+      </article>
+
+      <aside class="panel device-panel">
+        <div class="panel-head"><div><span class="eyebrow">Edge device</span><h2>Thông tin thiết bị</h2></div><span id="device-badge" class="online-badge">ESP32</span></div>
+        <div class="device-list">
+          <div><span>ADC đất</span><strong id="soil-raw">-- / 4095</strong></div>
+          <div><span>Điện áp đất</span><strong id="soil-mv">-- mV</strong></div>
+          <div><span>Thang dataset</span><strong id="soil-dataset">--</strong></div>
+          <div><span>Ngưỡng DS2</span><strong id="threshold-device">--</strong></div>
+          <div><span>Nguồn dữ liệu</span><strong id="source">--</strong></div>
+          <div><span>Mẫu trên server</span><strong id="sample-id">--</strong></div>
+          <div><span>Cập nhật</span><strong id="device-time">--</strong></div>
+        </div>
+        <div class="device-note">Hệ thống chỉ dự đoán. Relay và máy bơm chưa được kích hoạt.</div>
+      </aside>
+    </section>
+
+    <section class="model-strip">
+      <div class="model-title"><span class="model-orb"></span><div><span>Model registry</span><strong>4 mô hình đã nạp</strong></div></div>
+      <div id="model-list" class="model-list"><span>Đang tải thông tin model…</span></div>
+    </section>
+
+    <section class="panel log-panel">
+      <div class="panel-head log-head">
+        <div><span class="eyebrow">SQLite runtime</span><h2>Nhật ký cảm biến</h2><p><span id="table-count">0</span> mẫu đang hiển thị</p></div>
+        <div class="export-actions">
+          <a class="action-button primary-action" href="/api/v1/export.xlsx?device_id=esp32">Xuất Excel .xlsx</a>
+          <a class="action-button" href="/api/v1/export.csv?device_id=esp32">Xuất CSV</a>
+          <a class="action-button" href="/docs" target="_blank" rel="noreferrer">API Docs</a>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Thời gian</th><th>Nhiệt độ</th><th>Ẩm KK</th><th>ADC đất</th><th>mV</th><th>Ẩm đất</th><th>Dataset</th><th>Dự đoán A</th></tr></thead>
+          <tbody id="rows"><tr><td colspan="8" class="empty-cell">Đang chờ dữ liệu…</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer><span>Smart Irrigation AI · ESP32 Edge + FastAPI</span><span id="footer-status">Đang khởi tạo</span></footer>
+  </main>
+  <script src="/ui/app.js" defer></script>
+</body>
+</html>

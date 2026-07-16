@@ -1,0 +1,7 @@
+{
+  "module_d": "predicted soil < threshold",
+  "module_e": "piecewise linear interpolation over 0-30 and 30-60 minutes",
+  "module_f": "soil_change_30m tertile classification",
+  "drying_rate_q33": -0.5999999999999943,
+  "drying_rate_q66": 0.10000000000000142
+}

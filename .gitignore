@@ -1,0 +1,8 @@
+# Local Wi-Fi credentials
+esp32_sensor_test/secrets.h
+data/runtime/
+ai_server/__pycache__/
+ai_server/app/__pycache__/
+ai_server/training/__pycache__/
+ai_server/tests/__pycache__/
+*.pyc

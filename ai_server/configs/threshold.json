@@ -1,0 +1,6 @@
+{
+  "dataset": "DS2",
+  "soil_moisture_threshold": 59.6,
+  "method": "25th percentile of DS2 soil moisture",
+  "unit": "DS2 soil moisture percent-like scale"
+}

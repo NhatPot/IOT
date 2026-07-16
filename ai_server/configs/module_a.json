@@ -1,0 +1,26 @@
+{
+  "module": "A",
+  "algorithm": "LogisticRegression",
+  "feature_order": [
+    "soil_moisture",
+    "temperature",
+    "humidity"
+  ],
+  "scaler_mean": [
+    661.526927679,
+    28.413507312375003,
+    59.3126527035
+  ],
+  "scaler_scale": [
+    186.33629904188533,
+    6.055451252140615,
+    12.3413332390028
+  ],
+  "raw_space_intercept": 36.34087954066696,
+  "raw_space_coefficients": [
+    -0.05318169170909966,
+    0.0005945043269398631,
+    -0.001169863385648581
+  ],
+  "positive_class": 1
+}

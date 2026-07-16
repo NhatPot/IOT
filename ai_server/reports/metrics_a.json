@@ -1,0 +1,31 @@
+{
+  "accuracy": 0.9983333333333333,
+  "precision": 0.9968253968253968,
+  "recall": 1.0,
+  "f1": 0.9984101748807631,
+  "confusion_matrix_labels_0_1": [
+    [
+      285,
+      1
+    ],
+    [
+      0,
+      314
+    ]
+  ],
+  "module": "A",
+  "algorithm": "StandardScaler + LogisticRegression",
+  "dataset": "DS1",
+  "random_state": 42,
+  "train_rows": 2400,
+  "test_rows": 600,
+  "feature_order": [
+    "soil_moisture",
+    "temperature",
+    "humidity"
+  ],
+  "class_counts": {
+    "0": 1431,
+    "1": 1569
+  }
+}

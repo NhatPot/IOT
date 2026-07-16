@@ -1,0 +1,29 @@
+{
+  "module": "B",
+  "algorithm": "LinearRegression",
+  "target": "soil_after_30m",
+  "feature_order": [
+    "soil_now",
+    "temperature",
+    "humidity",
+    "soil_30m_ago",
+    "soil_60m_ago",
+    "soil_change_30m",
+    "rolling_mean_3",
+    "rolling_std_3",
+    "hour_of_day"
+  ],
+  "intercept": 18.894845747853324,
+  "coefficients": [
+    0.6064726483703405,
+    -0.24283329884830288,
+    -0.10819960847481774,
+    0.13004732960278692,
+    -0.02904915400208502,
+    0.47642531876755323,
+    0.2358236079903477,
+    0.20880653066658242,
+    -0.012904310034589556
+  ],
+  "unit": "DS2 soil moisture percent-like scale"
+}

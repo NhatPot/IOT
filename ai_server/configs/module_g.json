@@ -1,0 +1,14 @@
+{
+  "module": "G",
+  "algorithm": "IsolationForest",
+  "feature_order": [
+    "soil_now",
+    "temperature",
+    "humidity",
+    "soil_change_30m",
+    "rolling_mean_3",
+    "rolling_std_3"
+  ],
+  "contamination": 0.05,
+  "anomaly_score_definition": "negative decision_function; larger means more anomalous"
+}

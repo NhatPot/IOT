@@ -1,0 +1,19 @@
+{
+  "module": "G",
+  "algorithm": "StandardScaler + IsolationForest",
+  "dataset": "DS2",
+  "rows": 958,
+  "contamination": 0.05,
+  "anomaly_rows": 48,
+  "normal_rows": 910,
+  "decision_function_min": -0.11504264399458242,
+  "decision_function_max": 0.20102286262733032,
+  "feature_order": [
+    "soil_now",
+    "temperature",
+    "humidity",
+    "soil_change_30m",
+    "rolling_mean_3",
+    "rolling_std_3"
+  ]
+}
