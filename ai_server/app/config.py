@@ -15,12 +15,11 @@ DB_PATH = Path(
         str(PROJECT_ROOT / "data" / "runtime" / "smart_irrigation.sqlite3"),
     )
 )
-AI_API_KEY = os.getenv("AI_API_KEY", "").strip()
 DS1_SOIL_MIN = 314.511
 DS1_SOIL_MAX = 984.828
 DEFAULT_DEVICE_ID = "esp32"
+PUMP_BACKEND_MAX_SECONDS = 30.0
 
 
 def ensure_runtime_dirs() -> None:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-

@@ -828,7 +828,7 @@ Checksum giúp chứng minh file gốc không bị thay đổi và cho phép tá
 
 ### Mức ưu tiên 3 - vận hành và bảo mật
 
-1. Bật `AI_API_KEY` bắt buộc và thay khóa định kỳ.
+1. Chỉ vận hành trong mạng LAN tin cậy và không công khai cổng server ra Internet.
 2. Dùng reverse proxy HTTPS nếu truy cập ngoài LAN.
 3. Cố định IP bằng DHCP reservation hoặc dùng mDNS.
 4. Tạo backup/rotation cho SQLite.

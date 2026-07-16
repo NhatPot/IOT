@@ -5,20 +5,40 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#061712">
   <title>Smart Irrigation AI</title>
-  <link rel="stylesheet" href="/ui/styles.css">
+  <link rel="stylesheet" href="/ui/styles.css?v=20260716-3">
 </head>
 <body>
   <div class="ambient ambient-a"></div>
   <div class="ambient ambient-b"></div>
-  <main class="shell">
+  <div class="app-frame">
+    <aside class="sidebar" aria-label="Điều hướng chính">
+      <a class="sidebar-brand" href="#overview" data-view-target="overview" aria-label="Smart Irrigation AI">
+        <span class="sidebar-logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32"><path d="M16 3C10.5 10.1 6 14.8 6 20a10 10 0 0 0 20 0c0-5.2-4.5-9.9-10-17Z"/><path d="M16 29V13m0 7-5-5m5 9 6-6"/></svg>
+        </span>
+        <span><strong>Smart Irrigation</strong><small>AI Control Center</small></span>
+      </a>
+      <nav class="sidebar-nav">
+        <a class="nav-link active" href="#overview" data-view-target="overview">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z"/></svg>
+          <span>Tổng quan</span>
+        </a>
+        <a class="nav-link" href="#pump" data-view-target="pump">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v3M5 8h14v5a7 7 0 0 1-14 0V8Zm7 5v8m-3 0h6"/></svg>
+          <span>Quản lý bơm</span>
+        </a>
+      </nav>
+    </aside>
+
+  <main class="shell app-main">
     <header class="topbar">
       <div class="brand">
         <div class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24"><path d="M12 21v-8m0 0C8 13 5.5 10.5 5 6c4.5 0 7 2.2 7 7Zm0 0c0-4.2 2.6-6.7 7-7-.2 4.5-2.7 7-7 7Z"/></svg>
         </div>
         <div>
-          <h1>Smart Irrigation AI</h1>
-          <p>ESP32 · DHT11 · Capacitive Soil Moisture · Module A–G</p>
+          <h1 id="page-title">Smart Irrigation AI</h1>
+          <p id="page-subtitle">ESP32 · DHT11 · Capacitive Soil Moisture · Module A–G</p>
         </div>
       </div>
       <div class="header-actions">
@@ -27,7 +47,7 @@
       </div>
     </header>
 
-    <section class="primary-grid" aria-label="Thông số hiện tại">
+    <section id="overview" class="primary-grid" aria-label="Thông số hiện tại" data-view-section="overview">
       <article class="metric-card cyan-card">
         <div class="metric-top"><span class="metric-label">Nhiệt độ không khí</span><span class="metric-icon">°C</span></div>
         <div class="metric-value"><span id="temperature">--</span><small>°C</small></div>
@@ -50,7 +70,7 @@
       </article>
     </section>
 
-    <section class="prediction-grid" aria-label="Dự đoán AI">
+    <section class="prediction-grid" aria-label="Dự đoán AI" data-view-section="overview">
       <article class="prediction-card">
         <div class="prediction-head"><span>Dự đoán sau 30 phút</span><span class="module-chip">B</span></div>
         <div id="future30" class="prediction-value">--</div>
@@ -78,7 +98,7 @@
       </article>
     </section>
 
-    <section class="dashboard-grid">
+    <section class="dashboard-grid" data-view-section="overview">
       <article class="panel chart-panel">
         <div class="panel-head chart-head">
           <div><span class="eyebrow">Dữ liệu thời gian thực</span><h2>Biểu đồ cảm biến</h2></div>
@@ -119,12 +139,135 @@
       </aside>
     </section>
 
-    <section class="model-strip">
+    <section id="pump" class="pump-workspace" aria-labelledby="pump-title" data-view-section="pump" hidden>
+      <article class="panel pump-console">
+        <div class="panel-head pump-head">
+          <div>
+            <span class="eyebrow">Pump actuator</span>
+            <h2 id="pump-title">Điều khiển máy bơm</h2>
+            <p class="section-copy">Điều khiển có giới hạn thời gian, xác nhận lệnh và cơ chế dừng khẩn cấp tại ESP32.</p>
+          </div>
+          <div class="pump-state-stack">
+            <span id="pump-api-badge" class="pump-badge waiting"><span></span>Đang kiểm tra API</span>
+            <span id="pump-mode-badge" class="mode-badge">CHƯA SẴN SÀNG</span>
+          </div>
+        </div>
+
+        <div class="pump-overview">
+          <div class="pump-stat">
+            <span>Relay</span>
+            <strong id="pump-relay">TẮT</strong>
+            <small id="pump-control-state">Điều khiển đang khóa</small>
+          </div>
+          <div class="pump-stat">
+            <span>Thời gian còn lại</span>
+            <strong><b id="pump-remaining">0.0</b> <em>giây</em></strong>
+            <small id="pump-runtime-state">Đang chờ lệnh</small>
+          </div>
+          <div class="pump-stat">
+            <span>Nước đã tưới hôm nay</span>
+            <strong><b id="pump-daily-volume">0</b> <em>mL</em></strong>
+            <small id="pump-daily-limit">Giới hạn -- mL/ngày</small>
+          </div>
+        </div>
+
+        <div class="pump-safety-note">
+          <span class="safety-icon">!</span>
+          <p><strong>Chế độ an toàn:</strong> relay mặc định tắt. Chỉ thử lệnh sau khi đã đấu nguồn, relay và máy bơm đúng sơ đồ. Không chạy bơm khô.</p>
+        </div>
+
+        <div class="pump-control-grid">
+          <section class="control-card manual-card" aria-labelledby="manual-title">
+            <div class="control-card-head">
+              <div><span class="eyebrow">Manual</span><h3 id="manual-title">Bơm thủ công</h3></div>
+              <span id="manual-estimate" class="water-estimate">≈ 80 mL</span>
+            </div>
+            <div class="preset-group" role="group" aria-label="Thời gian bơm nhanh">
+              <button type="button" class="preset-button" data-duration="1">1 giây</button>
+              <button type="button" class="preset-button active" data-duration="3">3 giây</button>
+              <button type="button" class="preset-button" data-duration="5">5 giây</button>
+            </div>
+            <label class="field-label" for="manual-duration">Thời gian chạy (1–9 giây)</label>
+            <div class="duration-field">
+              <input id="manual-duration" type="number" min="1" max="9" step="1" value="3" inputmode="numeric">
+              <span>giây</span>
+            </div>
+            <div class="manual-actions">
+              <button id="pump-run" class="pump-button run-button" type="button">Xác nhận chạy bơm</button>
+              <button id="pump-stop" class="pump-button stop-button" type="button">DỪNG NGAY</button>
+            </div>
+            <p id="manual-help" class="field-help">Lệnh sẽ tự kết thúc theo thời gian đã chọn, kể cả khi đóng trình duyệt.</p>
+          </section>
+
+          <section class="control-card access-card" aria-labelledby="access-title">
+            <div class="control-card-head">
+              <div><span class="eyebrow">Direct control</span><h3 id="access-title">Điều khiển trực tiếp</h3></div>
+              <span class="session-chip">Một người dùng</span>
+            </div>
+            <div class="direct-control-status"><span class="status-dot ok"></span><strong>Đã mở quyền điều khiển</strong></div>
+            <p class="field-help">Trang này dành cho người dùng duy nhất trong mạng nội bộ. Bạn có thể lưu cấu hình, chạy bơm và dừng khẩn cấp trực tiếp.</p>
+            <p class="field-help control-warning">Các giới hạn thời gian, cooldown và chế độ relay an toàn vẫn được máy chủ kiểm tra.</p>
+          </section>
+        </div>
+      </article>
+
+      <aside class="panel pump-config-panel">
+        <div class="panel-head config-heading">
+          <div><span class="eyebrow">Safety policy</span><h2>Cấu hình vận hành</h2></div>
+          <span id="config-dirty" class="dirty-badge" hidden>Chưa lưu</span>
+        </div>
+
+        <form id="pump-config-form" novalidate>
+          <div class="switch-stack">
+            <label class="switch-row">
+              <span><strong>Cho phép điều khiển</strong><small>Khóa tổng cho mọi lệnh chạy bơm</small></span>
+              <input id="config-master" name="master_enabled" type="checkbox"><i></i>
+            </label>
+            <label class="switch-row">
+              <span><strong>Tự động theo AI</strong><small>Chỉ hoạt động khi khóa tổng được bật</small></span>
+              <input id="config-auto" name="auto_enabled" type="checkbox"><i></i>
+            </label>
+            <label class="switch-row">
+              <span><strong>Shadow mode</strong><small>AI chỉ đề xuất, không kích relay</small></span>
+              <input id="config-shadow" name="shadow_mode" type="checkbox" checked><i></i>
+            </label>
+          </div>
+
+          <div class="config-fields">
+            <label><span>Lưu lượng thực</span><div><input name="flow_ml_s" type="number" min="1" max="100" step="0.1" value="26.7"><em>mL/s</em></div></label>
+            <label><span>Ngưỡng bắt đầu</span><div><input name="soil_start_threshold" type="number" min="0" max="100" step="0.1" value="59.6"><em>%</em></div></label>
+            <label><span>Độ ẩm mục tiêu</span><div><input name="soil_stop_target" type="number" min="0" max="100" step="0.1" value="65"><em>%</em></div></label>
+            <label><span>Xác suất AI tối thiểu</span><div><input name="probability_threshold" type="number" min="0" max="1" step="0.01" value="0.8"><em>0–1</em></div></label>
+            <label><span>Mỗi xung tự động</span><div><input name="auto_pulse_seconds" type="number" min="1" max="9" step="0.1" value="3"><em>giây</em></div></label>
+            <label><span>Thời gian chờ ngấm</span><div><input name="soak_seconds" type="number" min="30" max="1800" step="10" value="180"><em>giây</em></div></label>
+            <label><span>Số xung tự động tối đa</span><div><input name="max_auto_pulses" type="number" min="1" max="10" step="1" value="3"><em>xung</em></div></label>
+            <label><span>Cooldown</span><div><input name="cooldown_minutes" type="number" min="1" max="1440" step="1" value="30"><em>phút</em></div></label>
+            <label><span>Giới hạn chạy thủ công</span><div><input name="manual_max_seconds" type="number" min="1" max="9" step="0.1" value="9"><em>giây</em></div></label>
+            <label><span>Tổng thời gian tối đa/ngày</span><div><input name="daily_max_seconds" type="number" min="1" max="60" step="0.1" value="12"><em>giây</em></div></label>
+            <label class="wide-field"><span>Dữ liệu cảm biến hết hạn sau</span><div><input name="stale_after_seconds" type="number" min="5" max="600" step="1" value="30"><em>giây</em></div></label>
+          </div>
+          <button id="save-pump-config" class="save-config-button" type="submit">Lưu cấu hình an toàn</button>
+          <p id="config-message" class="field-help">Thông số chỉ được gửi khi bạn bấm lưu.</p>
+        </form>
+      </aside>
+    </section>
+
+    <section class="panel pump-events-panel" data-view-section="pump" hidden>
+      <div class="panel-head">
+        <div><span class="eyebrow">Actuator audit</span><h2>Nhật ký máy bơm</h2><p id="pump-events-summary">Đang tải sự kiện gần nhất…</p></div>
+        <span class="audit-chip">30 sự kiện gần nhất</span>
+      </div>
+      <div id="pump-events" class="pump-event-list">
+        <div class="pump-event-empty">Chưa có lệnh điều khiển máy bơm.</div>
+      </div>
+    </section>
+
+    <section class="model-strip" data-view-section="overview">
       <div class="model-title"><span class="model-orb"></span><div><span>Model registry</span><strong>4 mô hình đã nạp</strong></div></div>
       <div id="model-list" class="model-list"><span>Đang tải thông tin model…</span></div>
     </section>
 
-    <section class="panel log-panel">
+    <section class="panel log-panel" data-view-section="overview">
       <div class="panel-head log-head">
         <div><span class="eyebrow">SQLite runtime</span><h2>Nhật ký cảm biến</h2><p><span id="table-count">0</span> mẫu đang hiển thị</p></div>
         <div class="export-actions">
@@ -143,6 +286,22 @@
 
     <footer><span>Smart Irrigation AI · ESP32 Edge + FastAPI</span><span id="footer-status">Đang khởi tạo</span></footer>
   </main>
-  <script src="/ui/app.js" defer></script>
+  </div>
+
+  <dialog id="pump-confirm" class="pump-dialog">
+    <form method="dialog">
+      <span class="dialog-icon" aria-hidden="true">▶</span>
+      <h2>Xác nhận chạy máy bơm</h2>
+      <p id="confirm-description">Máy bơm sẽ chạy trong 3 giây.</p>
+      <div class="dialog-summary"><span>Thời gian</span><strong id="confirm-duration">3 giây</strong><span>Lượng nước ước tính</span><strong id="confirm-volume">≈ 80 mL</strong></div>
+      <p class="dialog-warning">Chỉ tiếp tục khi máy bơm đã ngập trong nước và đường ống đã được cố định.</p>
+      <div class="dialog-actions">
+        <button value="cancel" class="ghost-button">Hủy</button>
+        <button id="confirm-run" value="default" class="run-button">Chạy bơm</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <script src="/ui/app.js?v=20260716-3" defer></script>
 </body>
 </html>
