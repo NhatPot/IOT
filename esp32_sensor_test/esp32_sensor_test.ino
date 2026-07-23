@@ -32,6 +32,25 @@ constexpr uint32_t PUMP_HARD_MAX_DAILY_MS = 60000UL;
 constexpr uint32_t PUMP_MIN_RUN_MS = 500UL;
 constexpr uint32_t PUMP_DEFAULT_MANUAL_MAX_MS = 9000UL;
 constexpr uint32_t PUMP_DEFAULT_AUTO_PULSE_MS = 3000UL;
+constexpr uint32_t PUMP_DEFAULT_DAILY_MAX_MS = 12000UL;
+constexpr uint32_t PUMP_LOCAL_WEB_MAX_MS = 9000UL;
+constexpr float PUMP_DEFAULT_FLOW_ML_S = 26.6667F;
+
+// AI failover chi duoc phep tiep quan sau khi server im lang du lau.
+// Cac gia tri cau hinh ben duoi la ban sao an toan cua cau hinh AI Server.
+constexpr uint32_t AI_SERVER_OFFLINE_TIMEOUT_MS = 30000UL;
+constexpr uint32_t EDGE_AUTO_STARTUP_GRACE_MS = 45000UL;
+constexpr uint8_t EDGE_AUTO_STABLE_SAMPLE_COUNT = 3;
+constexpr float EDGE_AUTO_MAX_SOIL_SPREAD = 5.0F;
+constexpr uint16_t SOIL_RAW_PLAUSIBLE_MIN = 100;
+constexpr uint16_t SOIL_RAW_PLAUSIBLE_MAX = 4000;
+constexpr float EDGE_DEFAULT_SOIL_START_THRESHOLD = 59.6F;
+constexpr float EDGE_DEFAULT_SOIL_STOP_TARGET = 65.0F;
+constexpr float EDGE_DEFAULT_PROBABILITY_THRESHOLD = 0.8F;
+constexpr uint32_t EDGE_DEFAULT_SOAK_MS = 180000UL;
+constexpr uint8_t EDGE_DEFAULT_MAX_PULSES = 3;
+constexpr uint32_t EDGE_DEFAULT_COOLDOWN_MS = 1800000UL;
+constexpr uint32_t EDGE_DEFAULT_STALE_MS = 30000UL;
 
 constexpr float SOIL_RAW_DRY = 2646.57F;
 constexpr float SOIL_RAW_WET = 1238.71F;
@@ -106,12 +125,12 @@ bool pumpControlEnabled = false;
 bool pumpStatusDirty = true;
 uint32_t pumpManualMaxMs = PUMP_DEFAULT_MANUAL_MAX_MS;
 uint32_t pumpAutoPulseMs = PUMP_DEFAULT_AUTO_PULSE_MS;
-uint32_t pumpDailyMaxMs = PUMP_HARD_MAX_DAILY_MS;
+uint32_t pumpDailyMaxMs = PUMP_DEFAULT_DAILY_MAX_MS;
 uint32_t pumpDailyRuntimeMs = 0;
 uint32_t pumpActiveBudgetBaseMs = 0;
 uint32_t pumpActiveReservedMs = 0;
 int32_t pumpDailyDateKey = 0;
-float pumpFlowMlPerSecond = 0.0F;
+float pumpFlowMlPerSecond = PUMP_DEFAULT_FLOW_ML_S;
 String pumpState = "DISABLED";
 String pumpMode = "idle";
 String pumpActiveCommandId;
@@ -120,6 +139,32 @@ String pendingTerminalAckId;
 String pendingTerminalAckStatus;
 String pendingTerminalAckMessage;
 int32_t pendingTerminalAckActualMs = -1;
+
+// Trang thai bo dieu khien AI ngoai tuyen. Chinh sach duoc dong bo tu server
+// va luu NVS, vi vay ESP32 van co the ra quyet dinh sau khi server mat ket noi.
+bool edgePolicyConfigured = false;
+bool edgePolicyMasterEnabled = false;
+bool edgePolicyAutoEnabled = false;
+bool edgePolicyShadowMode = true;
+bool edgeAutoPaused = false;
+float edgeSoilStartThreshold = EDGE_DEFAULT_SOIL_START_THRESHOLD;
+float edgeSoilStopTarget = EDGE_DEFAULT_SOIL_STOP_TARGET;
+float edgeProbabilityThreshold = EDGE_DEFAULT_PROBABILITY_THRESHOLD;
+uint32_t edgeSoakMs = EDGE_DEFAULT_SOAK_MS;
+uint8_t edgeMaxAutoPulses = EDGE_DEFAULT_MAX_PULSES;
+uint32_t edgeCooldownMs = EDGE_DEFAULT_COOLDOWN_MS;
+uint32_t edgeSensorStaleMs = EDGE_DEFAULT_STALE_MS;
+uint8_t edgeAutoPulsesInCycle = 0;
+uint64_t edgeLastWateringEpoch = 0;
+uint32_t edgeLastWateringUptimeMs = 0;
+bool edgeWateringSeenThisBoot = false;
+uint32_t lastAiServerContactMs = 0;
+bool aiServerContactSeen = false;
+uint32_t edgeLastEvaluatedSampleId = 0;
+float edgeStableSoil[EDGE_AUTO_STABLE_SAMPLE_COUNT] = {};
+uint8_t edgeStableReadingCount = 0;
+uint32_t edgeWaitRemainingMs = 0;
+String edgeAutoDecision = "startup_grace";
 
 constexpr uint8_t PROCESSED_COMMAND_CACHE_SIZE = 8;
 String processedPumpCommandIds[PROCESSED_COMMAND_CACHE_SIZE];
@@ -139,6 +184,8 @@ unsigned long lastHistoryCaptureTime = 0;
 constexpr unsigned long HISTORY_INTERVAL_MS = 30UL * 60UL * 1000UL;
 
 void updateEdgeFutureModules();
+void stopPumpImmediately(const String& reason);
+void evaluateEdgeAutoFailover();
 
 String currentIpAddress() {
   if (WiFi.status() == WL_CONNECTED) {
@@ -622,6 +669,119 @@ int32_t currentLocalDateKey() {
          timeInfo.tm_mday;
 }
 
+bool isDeviceLocalPumpMode(const String& mode) {
+  return mode == "local" || mode == "edge_auto" || mode == "test";
+}
+
+bool aiServerOfflineForFailover() {
+  const uint32_t now = millis();
+  if (!aiServerContactSeen) {
+    return now >= EDGE_AUTO_STARTUP_GRACE_MS;
+  }
+  return now - lastAiServerContactMs >= AI_SERVER_OFFLINE_TIMEOUT_MS;
+}
+
+void persistEdgePolicy() {
+  if (!pumpPreferencesReady) {
+    return;
+  }
+  pumpPreferences.putBool("ed_cfg", edgePolicyConfigured);
+  pumpPreferences.putBool("ed_master", edgePolicyMasterEnabled);
+  pumpPreferences.putBool("ed_auto", edgePolicyAutoEnabled);
+  pumpPreferences.putBool("ed_shadow", edgePolicyShadowMode);
+  pumpPreferences.putBool("ed_paused", edgeAutoPaused);
+  pumpPreferences.putUInt("ed_manual", pumpManualMaxMs);
+  pumpPreferences.putUInt("ed_pulse", pumpAutoPulseMs);
+  pumpPreferences.putUInt("ed_daily", pumpDailyMaxMs);
+  pumpPreferences.putFloat("ed_flow", pumpFlowMlPerSecond);
+  pumpPreferences.putFloat("ed_start", edgeSoilStartThreshold);
+  pumpPreferences.putFloat("ed_target", edgeSoilStopTarget);
+  pumpPreferences.putFloat("ed_prob", edgeProbabilityThreshold);
+  pumpPreferences.putUInt("ed_soak", edgeSoakMs);
+  pumpPreferences.putUChar("ed_maxpulse", edgeMaxAutoPulses);
+  pumpPreferences.putUInt("ed_cooldown", edgeCooldownMs);
+  pumpPreferences.putUInt("ed_stale", edgeSensorStaleMs);
+}
+
+void persistEdgeWateringState() {
+  if (!pumpPreferencesReady) {
+    return;
+  }
+  pumpPreferences.putUChar("ed_pulses", edgeAutoPulsesInCycle);
+  pumpPreferences.putULong64("ed_last_epoch", edgeLastWateringEpoch);
+}
+
+void clearEdgeWateringCycle() {
+  if (edgeAutoPulsesInCycle == 0 && edgeLastWateringEpoch == 0 &&
+      !edgeWateringSeenThisBoot) {
+    return;
+  }
+  edgeAutoPulsesInCycle = 0;
+  edgeLastWateringEpoch = 0;
+  edgeLastWateringUptimeMs = 0;
+  edgeWateringSeenThisBoot = false;
+  persistEdgeWateringState();
+}
+
+void recordEdgeWatering(bool edgeAutomaticPulse) {
+  const time_t now = time(nullptr);
+  edgeLastWateringEpoch = now >= 1700000000 ? static_cast<uint64_t>(now) : 0;
+  edgeLastWateringUptimeMs = millis();
+  edgeWateringSeenThisBoot = true;
+  if (edgeAutomaticPulse) {
+    if (edgeAutoPulsesInCycle < 255) {
+      edgeAutoPulsesInCycle++;
+    }
+  } else {
+    // Mot lenh thu cong/tu server bat dau mot chu ky ngam moi, nhung khong
+    // duoc tinh la xung AI ngoai tuyen.
+    edgeAutoPulsesInCycle = 0;
+  }
+  persistEdgeWateringState();
+}
+
+bool edgeWateringWaitElapsed(uint32_t requiredMs, uint32_t& remainingMs) {
+  remainingMs = requiredMs;
+  uint64_t elapsedMs = 0;
+  bool elapsedKnown = false;
+  const time_t now = time(nullptr);
+  if (edgeLastWateringEpoch > 0 && now >= 1700000000 &&
+      static_cast<uint64_t>(now) >= edgeLastWateringEpoch) {
+    elapsedMs = (static_cast<uint64_t>(now) - edgeLastWateringEpoch) * 1000ULL;
+    elapsedKnown = true;
+  } else if (edgeWateringSeenThisBoot) {
+    elapsedMs = static_cast<uint32_t>(millis() - edgeLastWateringUptimeMs);
+    elapsedKnown = true;
+  } else if (edgeLastWateringEpoch == 0) {
+    remainingMs = 0;
+    return true;
+  }
+
+  // Neu vua reboot ma dong ho chua dong bo, giu bom OFF den khi co the xac
+  // dinh chinh xac khoang cho con lai.
+  if (!elapsedKnown) {
+    return false;
+  }
+  if (elapsedMs >= requiredMs) {
+    remainingMs = 0;
+    return true;
+  }
+  remainingMs = requiredMs - static_cast<uint32_t>(elapsedMs);
+  return false;
+}
+
+void markAiServerConfigurationReachable() {
+  const bool wasOffline = aiServerOfflineForFailover();
+  aiServerContactSeen = true;
+  lastAiServerContactMs = millis();
+  if (wasOffline && isDeviceLocalPumpMode(pumpMode) &&
+      pumpMode == "edge_auto" &&
+      (pumpRelayOn || pumpActiveCommandId.length() > 0)) {
+    // Server vua quay lai: tat xung edge dang chay truoc khi nhan lenh moi.
+    stopPumpImmediately("ai_server_reconnected");
+  }
+}
+
 void persistPumpDailyBudget() {
   if (!pumpPreferencesReady) {
     return;
@@ -676,9 +836,18 @@ uint32_t pumpRemainingMs() {
   return elapsed >= duration ? 0 : duration - elapsed;
 }
 
+bool localPumpControlAvailable() {
+  return pumpDeadlineTimer != nullptr && pumpPreferencesReady;
+}
+
+bool localPumpCommandActive() {
+  return isDeviceLocalPumpMode(pumpMode) &&
+         (pumpRelayOn || pumpActiveCommandId.length() > 0);
+}
+
 String pumpTelemetryJson(bool includeConfiguration) {
   String json;
-  json.reserve(includeConfiguration ? 720 : 520);
+  json.reserve(includeConfiguration ? 1500 : 1100);
   json += F("{\"device_id\":\"esp32\",\"relay_on\":");
   json += pumpRelayOn ? F("true") : F("false");
   json += F(",\"mode\":");
@@ -697,6 +866,17 @@ String pumpTelemetryJson(bool includeConfiguration) {
   json += pumpDailyRuntimeMs;
   json += F(",\"control_enabled\":");
   json += pumpControlEnabled ? F("true") : F("false");
+  json += F(",\"local_control_available\":");
+  json += localPumpControlAvailable() ? F("true") : F("false");
+  json += F(",\"ai_server_reachable\":");
+  json += !aiServerOfflineForFailover() && aiServerContactSeen ? F("true")
+                                                               : F("false");
+  json += F(",\"ai_server_last_seen_ms_ago\":");
+  if (!aiServerContactSeen) {
+    json += F("null");
+  } else {
+    json += static_cast<uint32_t>(millis() - lastAiServerContactMs);
+  }
   json += F(",\"firmware_uptime_ms\":");
   json += millis();
   json += F(",\"last_error\":");
@@ -725,6 +905,45 @@ String pumpTelemetryJson(bool includeConfiguration) {
     json += F("},\"flow_ml_s\":");
     appendJsonFloat(json, pumpFlowMlPerSecond, 2);
   }
+  json += F(",\"edge_auto\":{\"policy_cached\":");
+  json += edgePolicyConfigured ? F("true") : F("false");
+  json += F(",\"failover_active\":");
+  json += aiServerOfflineForFailover() && edgePolicyConfigured &&
+                  edgePolicyMasterEnabled && edgePolicyAutoEnabled &&
+                  !edgePolicyShadowMode && !edgeAutoPaused
+              ? F("true")
+              : F("false");
+  json += F(",\"master_enabled\":");
+  json += edgePolicyMasterEnabled ? F("true") : F("false");
+  json += F(",\"auto_enabled\":");
+  json += edgePolicyAutoEnabled ? F("true") : F("false");
+  json += F(",\"shadow_mode\":");
+  json += edgePolicyShadowMode ? F("true") : F("false");
+  json += F(",\"paused\":");
+  json += edgeAutoPaused ? F("true") : F("false");
+  json += F(",\"decision\":");
+  appendJsonString(json, edgeAutoDecision);
+  json += F(",\"stable_readings\":");
+  json += static_cast<unsigned int>(edgeStableReadingCount);
+  json += F(",\"required_stable_readings\":");
+  json += static_cast<unsigned int>(EDGE_AUTO_STABLE_SAMPLE_COUNT);
+  json += F(",\"pulses_in_cycle\":");
+  json += static_cast<unsigned int>(edgeAutoPulsesInCycle);
+  json += F(",\"max_pulses\":");
+  json += static_cast<unsigned int>(edgeMaxAutoPulses);
+  json += F(",\"wait_remaining_ms\":");
+  json += edgeWaitRemainingMs;
+  json += F(",\"soil_start_threshold\":");
+  appendJsonFloat(json, edgeSoilStartThreshold, 1);
+  json += F(",\"soil_stop_target\":");
+  appendJsonFloat(json, edgeSoilStopTarget, 1);
+  json += F(",\"probability_threshold\":");
+  appendJsonFloat(json, edgeProbabilityThreshold, 2);
+  json += F(",\"soak_ms\":");
+  json += edgeSoakMs;
+  json += F(",\"cooldown_ms\":");
+  json += edgeCooldownMs;
+  json += '}';
   json += '}';
   return json;
 }
@@ -905,23 +1124,31 @@ void finalizeActivePump(const char* acknowledgementStatus,
   if (actualDuration > scheduledDuration) {
     actualDuration = scheduledDuration;
   }
-  pumpDailyRuntimeMs = pumpActiveBudgetBaseMs + actualDuration;
-  if (pumpDailyRuntimeMs > PUMP_HARD_MAX_DAILY_MS) {
-    pumpDailyRuntimeMs = PUMP_HARD_MAX_DAILY_MS;
+  const String completedMode = pumpMode;
+  if (completedMode != "test") {
+    pumpDailyRuntimeMs = pumpActiveBudgetBaseMs + actualDuration;
+    if (pumpDailyRuntimeMs > PUMP_HARD_MAX_DAILY_MS) {
+      pumpDailyRuntimeMs = PUMP_HARD_MAX_DAILY_MS;
+    }
+    persistPumpDailyBudget();
   }
-  persistPumpDailyBudget();
 
   const String completedCommandId = pumpActiveCommandId;
+  const bool completedLocally = isDeviceLocalPumpMode(completedMode);
   pumpActiveCommandId = "";
   pumpMode = "idle";
-  pumpState = pumpControlEnabled ? "idle" : "disabled";
+  pumpState = pumpControlEnabled
+                  ? "idle"
+                  : (localPumpControlAvailable() ? "local_ready" : "disabled");
   if (reason.length() > 0 && acknowledgementStatus[0] != 'c') {
     pumpLastError = reason;
   }
   pumpStatusDirty = true;
-  rememberProcessedPumpCommand(completedCommandId, acknowledgementStatus);
-  sendOrQueueTerminalAck(completedCommandId, acknowledgementStatus, reason,
-                         static_cast<int32_t>(actualDuration));
+  if (!completedLocally) {
+    rememberProcessedPumpCommand(completedCommandId, acknowledgementStatus);
+    sendOrQueueTerminalAck(completedCommandId, acknowledgementStatus, reason,
+                           static_cast<int32_t>(actualDuration));
+  }
   clearPersistedActivePumpCommand();
 }
 
@@ -960,9 +1187,12 @@ uint32_t secondsToLimitedMilliseconds(double seconds, uint32_t hardLimit) {
 
 void disablePumpControl(const String& reason) {
   pumpControlEnabled = false;
-  pumpState = pumpRelayOn ? "stopping" : "disabled";
+  const bool localActive = localPumpCommandActive();
+  pumpState = localActive
+                  ? "running"
+                  : (localPumpControlAvailable() ? "local_ready" : "disabled");
   pumpLastError = reason;
-  if (pumpRelayOn || pumpActiveCommandId.length() > 0) {
+  if (!localActive && (pumpRelayOn || pumpActiveCommandId.length() > 0)) {
     stopPumpImmediately(reason);
   }
   pumpStatusDirty = true;
@@ -993,33 +1223,111 @@ void fetchPumpConfiguration() {
   http.end();
 
   bool masterEnabled = false;
+  bool autoEnabled = false;
+  bool shadowMode = true;
   double manualMaxSeconds = 0.0;
   double autoPulseSeconds = 0.0;
   double dailyMaxSeconds = 0.0;
   double flowMlPerSecond = 0.0;
+  double soilStartThreshold = 0.0;
+  double soilStopTarget = 0.0;
+  double probabilityThreshold = 0.0;
+  double soakSeconds = 0.0;
+  double maxAutoPulses = 0.0;
+  double cooldownMinutes = 0.0;
+  double staleAfterSeconds = 0.0;
   if (!readJsonBool(response, "master_enabled", masterEnabled) ||
+      !readJsonBool(response, "auto_enabled", autoEnabled) ||
+      !readJsonBool(response, "shadow_mode", shadowMode) ||
       !readJsonNumber(response, "manual_max_seconds", manualMaxSeconds) ||
       !readJsonNumber(response, "auto_pulse_seconds", autoPulseSeconds) ||
       !readJsonNumber(response, "daily_max_seconds", dailyMaxSeconds) ||
-      !readJsonNumber(response, "flow_ml_s", flowMlPerSecond)) {
+      !readJsonNumber(response, "flow_ml_s", flowMlPerSecond) ||
+      !readJsonNumber(response, "soil_start_threshold", soilStartThreshold) ||
+      !readJsonNumber(response, "soil_stop_target", soilStopTarget) ||
+      !readJsonNumber(response, "probability_threshold", probabilityThreshold) ||
+      !readJsonNumber(response, "soak_seconds", soakSeconds) ||
+      !readJsonNumber(response, "max_auto_pulses", maxAutoPulses) ||
+      !readJsonNumber(response, "cooldown_minutes", cooldownMinutes) ||
+      !readJsonNumber(response, "stale_after_seconds", staleAfterSeconds)) {
     disablePumpControl("pump_config_invalid_json");
     return;
   }
 
-  pumpManualMaxMs = secondsToLimitedMilliseconds(
+  if (manualMaxSeconds < 0.5 || autoPulseSeconds < 0.5 ||
+      dailyMaxSeconds <= 0.0 || flowMlPerSecond <= 0.0 ||
+      soilStartThreshold < 0.0 || soilStartThreshold > 100.0 ||
+      soilStopTarget <= soilStartThreshold || soilStopTarget > 100.0 ||
+      probabilityThreshold < 0.5 || probabilityThreshold > 1.0 ||
+      soakSeconds < 10.0 || soakSeconds > 86400.0 ||
+      maxAutoPulses < 1.0 || maxAutoPulses > 20.0 ||
+      cooldownMinutes < 1.0 || cooldownMinutes > 1440.0 ||
+      staleAfterSeconds < 5.0 || staleAfterSeconds > 600.0) {
+    disablePumpControl("pump_config_invalid_limits");
+    return;
+  }
+
+  const uint32_t newManualMaxMs = secondsToLimitedMilliseconds(
       manualMaxSeconds, PUMP_HARD_MAX_RUN_MS);
-  pumpAutoPulseMs = secondsToLimitedMilliseconds(
+  const uint32_t newAutoPulseMs = secondsToLimitedMilliseconds(
       autoPulseSeconds, PUMP_HARD_MAX_RUN_MS);
-  pumpDailyMaxMs = secondsToLimitedMilliseconds(
+  const uint32_t newDailyMaxMs = secondsToLimitedMilliseconds(
       dailyMaxSeconds, PUMP_HARD_MAX_DAILY_MS);
-  pumpFlowMlPerSecond =
-      flowMlPerSecond > 0.0 ? static_cast<float>(flowMlPerSecond) : 0.0F;
+  const float newFlowMlPerSecond = static_cast<float>(flowMlPerSecond);
+  const bool pumpLimitsChanged =
+      pumpManualMaxMs != newManualMaxMs || pumpAutoPulseMs != newAutoPulseMs ||
+      pumpDailyMaxMs != newDailyMaxMs ||
+      fabsf(pumpFlowMlPerSecond - newFlowMlPerSecond) > 0.001F;
+
+  pumpManualMaxMs = newManualMaxMs;
+  pumpAutoPulseMs = newAutoPulseMs;
+  pumpDailyMaxMs = newDailyMaxMs;
+  pumpFlowMlPerSecond = newFlowMlPerSecond;
+
+  const bool edgePolicyChanged =
+      pumpLimitsChanged || !edgePolicyConfigured ||
+      edgePolicyMasterEnabled != masterEnabled ||
+      edgePolicyAutoEnabled != autoEnabled ||
+      edgePolicyShadowMode != shadowMode ||
+      fabsf(edgeSoilStartThreshold - static_cast<float>(soilStartThreshold)) >
+          0.01F ||
+      fabsf(edgeSoilStopTarget - static_cast<float>(soilStopTarget)) > 0.01F ||
+      fabsf(edgeProbabilityThreshold -
+            static_cast<float>(probabilityThreshold)) > 0.001F ||
+      edgeSoakMs != secondsToLimitedMilliseconds(soakSeconds, UINT32_MAX) ||
+      edgeMaxAutoPulses != static_cast<uint8_t>(maxAutoPulses + 0.5) ||
+      edgeCooldownMs != secondsToLimitedMilliseconds(cooldownMinutes * 60.0,
+                                                     UINT32_MAX) ||
+      edgeSensorStaleMs !=
+          secondsToLimitedMilliseconds(staleAfterSeconds, UINT32_MAX);
+
+  edgePolicyConfigured = true;
+  edgePolicyMasterEnabled = masterEnabled;
+  edgePolicyAutoEnabled = autoEnabled;
+  edgePolicyShadowMode = shadowMode;
+  edgeSoilStartThreshold = static_cast<float>(soilStartThreshold);
+  edgeSoilStopTarget = static_cast<float>(soilStopTarget);
+  edgeProbabilityThreshold = static_cast<float>(probabilityThreshold);
+  edgeSoakMs = secondsToLimitedMilliseconds(soakSeconds, UINT32_MAX);
+  edgeMaxAutoPulses = static_cast<uint8_t>(maxAutoPulses + 0.5);
+  edgeCooldownMs = secondsToLimitedMilliseconds(cooldownMinutes * 60.0,
+                                                UINT32_MAX);
+  edgeSensorStaleMs =
+      secondsToLimitedMilliseconds(staleAfterSeconds, UINT32_MAX);
+  if (edgePolicyChanged) {
+    persistEdgePolicy();
+  }
+  markAiServerConfigurationReachable();
 
   pumpControlEnabled = masterEnabled && pumpDeadlineTimer != nullptr &&
                        pumpPreferencesReady;
   pumpState = pumpRelayOn ? "running"
-                          : (pumpControlEnabled ? "idle" : "disabled");
+                          : (pumpControlEnabled
+                                 ? "idle"
+                                 : (localPumpControlAvailable() ? "local_ready"
+                                                                : "disabled"));
   if (!pumpControlEnabled &&
+      !localPumpCommandActive() &&
       (pumpRelayOn || pumpActiveCommandId.length() > 0)) {
     stopPumpImmediately("master_disabled");
   }
@@ -1058,6 +1366,268 @@ void rejectPumpCommand(const String& commandId, const String& reason) {
   rememberProcessedPumpCommand(commandId, "rejected");
   postPumpAck(commandId, "rejected", reason);
   pumpStatusDirty = true;
+}
+
+bool startDeviceLocalPump(uint32_t requestedDurationMs,
+                          uint32_t durationLimit,
+                          uint32_t minimumDurationMs,
+                          const char* mode,
+                          const char* commandPrefix,
+                          bool countAgainstDailyBudget,
+                          String& reason) {
+  syncPumpDailyBudget();
+  if (!localPumpControlAvailable()) {
+    reason = pumpDeadlineTimer == nullptr ? "deadline_timer_unavailable"
+                                          : "pump_nvs_unavailable";
+    return false;
+  }
+  if (pumpRelayOn || pumpActiveCommandId.length() > 0) {
+    reason = "pump_busy";
+    return false;
+  }
+
+  if (requestedDurationMs < minimumDurationMs ||
+      requestedDurationMs > durationLimit ||
+      requestedDurationMs > PUMP_HARD_MAX_RUN_MS) {
+    reason = "duration_exceeds_local_limit";
+    return false;
+  }
+
+  if (countAgainstDailyBudget) {
+    const uint32_t effectiveDailyLimit =
+        pumpDailyMaxMs < PUMP_HARD_MAX_DAILY_MS ? pumpDailyMaxMs
+                                                : PUMP_HARD_MAX_DAILY_MS;
+    if (pumpDailyRuntimeMs >= effectiveDailyLimit ||
+        requestedDurationMs > effectiveDailyLimit - pumpDailyRuntimeMs) {
+      reason = "daily_runtime_limit_reached";
+      return false;
+    }
+  }
+
+  pumpActiveBudgetBaseMs = pumpDailyRuntimeMs;
+  pumpActiveReservedMs = countAgainstDailyBudget ? requestedDurationMs : 0;
+  if (countAgainstDailyBudget) {
+    pumpDailyRuntimeMs += requestedDurationMs;
+  }
+  pumpActiveCommandId = String(commandPrefix) + String(millis());
+  pumpMode = mode;
+  pumpState = "starting";
+  pumpLastError = "";
+  persistPumpDailyBudget();
+  persistActivePumpCommand();
+
+  portENTER_CRITICAL(&pumpStateMux);
+  pumpRunStartedMs = millis();
+  pumpScheduledDurationMs = requestedDurationMs;
+  pumpDeadlinePending = false;
+  portEXIT_CRITICAL(&pumpStateMux);
+
+  if (esp_timer_start_once(
+          pumpDeadlineTimer,
+          static_cast<uint64_t>(requestedDurationMs) * 1000ULL) != ESP_OK) {
+    pumpDailyRuntimeMs = pumpActiveBudgetBaseMs;
+    persistPumpDailyBudget();
+    pumpActiveCommandId = "";
+    pumpMode = "idle";
+    pumpState = "fault";
+    pumpLastError = "deadline_timer_start_failed";
+    clearPersistedActivePumpCommand();
+    pumpStatusDirty = true;
+    reason = pumpLastError;
+    return false;
+  }
+
+  bool relayActivated = false;
+  portENTER_CRITICAL(&pumpStateMux);
+  if (!pumpDeadlinePending) {
+    pumpRelayOn = true;
+    digitalWrite(PUMP_RELAY_PIN, HIGH);
+    relayActivated = true;
+  }
+  portEXIT_CRITICAL(&pumpStateMux);
+  if (!relayActivated) {
+    finalizeActivePump("stopped", "deadline_elapsed_before_relay_on");
+    reason = "deadline_elapsed_before_relay_on";
+    return false;
+  }
+
+  recordEdgeWatering(pumpMode == "edge_auto");
+  pumpState = "running";
+  pumpStatusDirty = true;
+  return true;
+}
+
+bool startLocalManualPump(uint32_t requestedDurationMs, String& reason) {
+  const uint32_t localDurationLimit =
+      pumpManualMaxMs < PUMP_LOCAL_WEB_MAX_MS ? pumpManualMaxMs
+                                               : PUMP_LOCAL_WEB_MAX_MS;
+  return startDeviceLocalPump(requestedDurationMs, localDurationLimit, 1000UL,
+                              "local", "local-web-", true, reason);
+}
+
+bool startLocalPumpTest(String& reason) {
+  constexpr uint32_t TEST_DURATION_MS = 3000UL;
+  return startDeviceLocalPump(TEST_DURATION_MS, TEST_DURATION_MS,
+                              TEST_DURATION_MS, "test", "pump-test-", false,
+                              reason);
+}
+
+bool startEdgeAutomaticPump(String& reason) {
+  const uint32_t edgeDurationLimit =
+      pumpAutoPulseMs < PUMP_HARD_MAX_RUN_MS ? pumpAutoPulseMs
+                                             : PUMP_HARD_MAX_RUN_MS;
+  return startDeviceLocalPump(pumpAutoPulseMs, edgeDurationLimit,
+                              PUMP_MIN_RUN_MS, "edge_auto", "edge-ai-",
+                              true, reason);
+}
+
+void resetEdgeStableReadings() {
+  edgeStableReadingCount = 0;
+}
+
+void captureEdgeStableReading() {
+  if (edgeStableReadingCount < EDGE_AUTO_STABLE_SAMPLE_COUNT) {
+    edgeStableSoil[edgeStableReadingCount++] = latestReading.soilPercent;
+    return;
+  }
+  for (uint8_t index = 1; index < EDGE_AUTO_STABLE_SAMPLE_COUNT; ++index) {
+    edgeStableSoil[index - 1] = edgeStableSoil[index];
+  }
+  edgeStableSoil[EDGE_AUTO_STABLE_SAMPLE_COUNT - 1] =
+      latestReading.soilPercent;
+}
+
+bool edgeSensorReadingPlausible() {
+  return latestReading.sampleId > 0 && latestReading.dhtValid &&
+         !isnan(latestReading.soilPercent) &&
+         !isnan(latestReading.pumpConfidence) &&
+         latestReading.soilRaw >= SOIL_RAW_PLAUSIBLE_MIN &&
+         latestReading.soilRaw <= SOIL_RAW_PLAUSIBLE_MAX &&
+         millis() - latestReading.uptimeMs <= edgeSensorStaleMs;
+}
+
+void evaluateEdgeAutoFailover() {
+  edgeWaitRemainingMs = 0;
+
+  if (!aiServerOfflineForFailover()) {
+    edgeAutoDecision = aiServerContactSeen ? "server_control"
+                                           : "startup_grace";
+    resetEdgeStableReadings();
+    return;
+  }
+  if (!edgePolicyConfigured) {
+    edgeAutoDecision = "no_cached_policy";
+    resetEdgeStableReadings();
+    return;
+  }
+  if (!edgePolicyMasterEnabled) {
+    edgeAutoDecision = "master_disabled";
+    resetEdgeStableReadings();
+    return;
+  }
+  if (!edgePolicyAutoEnabled) {
+    edgeAutoDecision = "auto_disabled";
+    resetEdgeStableReadings();
+    return;
+  }
+  if (edgeAutoPaused) {
+    edgeAutoDecision = "paused_locally";
+    resetEdgeStableReadings();
+    return;
+  }
+  if (edgePolicyShadowMode) {
+    edgeAutoDecision = "shadow_mode";
+    resetEdgeStableReadings();
+    return;
+  }
+  if (!localPumpControlAvailable()) {
+    edgeAutoDecision = "local_safety_unavailable";
+    resetEdgeStableReadings();
+    return;
+  }
+
+  const bool newSample = latestReading.sampleId != edgeLastEvaluatedSampleId;
+  if (newSample) {
+    edgeLastEvaluatedSampleId = latestReading.sampleId;
+  }
+  if (!edgeSensorReadingPlausible()) {
+    edgeAutoDecision = "sensor_invalid";
+    resetEdgeStableReadings();
+    return;
+  }
+  if (latestReading.soilPercent >= edgeSoilStopTarget) {
+    edgeAutoDecision = "soil_target_reached";
+    resetEdgeStableReadings();
+    clearEdgeWateringCycle();
+    return;
+  }
+  if (latestReading.soilPercent > edgeSoilStartThreshold) {
+    edgeAutoDecision = "soil_above_start";
+    resetEdgeStableReadings();
+    return;
+  }
+  if (latestReading.pumpPrediction != 1 ||
+      latestReading.pumpConfidence < edgeProbabilityThreshold) {
+    edgeAutoDecision = "confidence_below_threshold";
+    resetEdgeStableReadings();
+    return;
+  }
+
+  if (newSample) {
+    captureEdgeStableReading();
+  }
+  if (edgeStableReadingCount < EDGE_AUTO_STABLE_SAMPLE_COUNT) {
+    edgeAutoDecision = "waiting_stable_readings";
+    return;
+  }
+  float minimumSoil = edgeStableSoil[0];
+  float maximumSoil = edgeStableSoil[0];
+  for (uint8_t index = 1; index < EDGE_AUTO_STABLE_SAMPLE_COUNT; ++index) {
+    minimumSoil = min(minimumSoil, edgeStableSoil[index]);
+    maximumSoil = max(maximumSoil, edgeStableSoil[index]);
+  }
+  if (maximumSoil - minimumSoil > EDGE_AUTO_MAX_SOIL_SPREAD) {
+    edgeAutoDecision = "soil_readings_unstable";
+    resetEdgeStableReadings();
+    return;
+  }
+  if (pumpRelayOn || pumpActiveCommandId.length() > 0) {
+    edgeAutoDecision = pumpMode == "edge_auto" ? "pumping"
+                                                : "pump_busy";
+    return;
+  }
+
+  if (edgeAutoPulsesInCycle >= edgeMaxAutoPulses) {
+    if (!edgeWateringWaitElapsed(edgeCooldownMs, edgeWaitRemainingMs)) {
+      edgeAutoDecision = "cooldown";
+      return;
+    }
+    edgeAutoPulsesInCycle = 0;
+    persistEdgeWateringState();
+  } else if ((edgeAutoPulsesInCycle > 0 || edgeLastWateringEpoch > 0 ||
+              edgeWateringSeenThisBoot) &&
+             !edgeWateringWaitElapsed(edgeSoakMs, edgeWaitRemainingMs)) {
+    edgeAutoDecision = "soaking";
+    return;
+  }
+
+  const uint32_t effectiveDailyLimit =
+      pumpDailyMaxMs < PUMP_HARD_MAX_DAILY_MS ? pumpDailyMaxMs
+                                              : PUMP_HARD_MAX_DAILY_MS;
+  if (pumpAutoPulseMs < PUMP_MIN_RUN_MS ||
+      pumpDailyRuntimeMs >= effectiveDailyLimit ||
+      pumpAutoPulseMs > effectiveDailyLimit - pumpDailyRuntimeMs) {
+    edgeAutoDecision = "daily_runtime_limit_reached";
+    return;
+  }
+
+  String reason;
+  if (!startEdgeAutomaticPump(reason)) {
+    edgeAutoDecision = "start_rejected:" + reason;
+    return;
+  }
+  edgeAutoDecision = "pumping";
+  resetEdgeStableReadings();
 }
 
 void startPumpCommand(const String& commandId, String mode,
@@ -1160,6 +1730,7 @@ void startPumpCommand(const String& commandId, String mode,
     finalizeActivePump("stopped", "deadline_elapsed_before_relay_on");
     return;
   }
+  recordEdgeWatering(false);
   rememberProcessedPumpCommand(commandId, "running");
   pumpStatusDirty = true;
   if (!postPumpAck(commandId, "running", "relay_on")) {
@@ -1303,6 +1874,66 @@ void initializePumpControl() {
       pumpDailyRuntimeMs = PUMP_HARD_MAX_DAILY_MS;
     }
 
+    edgePolicyConfigured = pumpPreferences.getBool("ed_cfg", false);
+    edgePolicyMasterEnabled = pumpPreferences.getBool("ed_master", false);
+    edgePolicyAutoEnabled = pumpPreferences.getBool("ed_auto", false);
+    edgePolicyShadowMode = pumpPreferences.getBool("ed_shadow", true);
+    edgeAutoPaused = pumpPreferences.getBool("ed_paused", false);
+    pumpManualMaxMs = pumpPreferences.getUInt(
+        "ed_manual", PUMP_DEFAULT_MANUAL_MAX_MS);
+    pumpAutoPulseMs = pumpPreferences.getUInt(
+        "ed_pulse", PUMP_DEFAULT_AUTO_PULSE_MS);
+    pumpDailyMaxMs = pumpPreferences.getUInt(
+        "ed_daily", PUMP_DEFAULT_DAILY_MAX_MS);
+    pumpFlowMlPerSecond = pumpPreferences.getFloat(
+        "ed_flow", PUMP_DEFAULT_FLOW_ML_S);
+    edgeSoilStartThreshold = pumpPreferences.getFloat(
+        "ed_start", EDGE_DEFAULT_SOIL_START_THRESHOLD);
+    edgeSoilStopTarget = pumpPreferences.getFloat(
+        "ed_target", EDGE_DEFAULT_SOIL_STOP_TARGET);
+    edgeProbabilityThreshold = pumpPreferences.getFloat(
+        "ed_prob", EDGE_DEFAULT_PROBABILITY_THRESHOLD);
+    edgeSoakMs = pumpPreferences.getUInt("ed_soak", EDGE_DEFAULT_SOAK_MS);
+    edgeMaxAutoPulses = pumpPreferences.getUChar(
+        "ed_maxpulse", EDGE_DEFAULT_MAX_PULSES);
+    edgeCooldownMs = pumpPreferences.getUInt(
+        "ed_cooldown", EDGE_DEFAULT_COOLDOWN_MS);
+    edgeSensorStaleMs = pumpPreferences.getUInt(
+        "ed_stale", EDGE_DEFAULT_STALE_MS);
+    edgeAutoPulsesInCycle = pumpPreferences.getUChar("ed_pulses", 0);
+    edgeLastWateringEpoch = pumpPreferences.getULong64("ed_last_epoch", 0);
+
+    // Bao ve NVS khoi gia tri hong/khong con hop le sau khi nang cap firmware.
+    if (edgeSoilStartThreshold < 0.0F || edgeSoilStartThreshold > 100.0F ||
+        edgeSoilStopTarget <= edgeSoilStartThreshold ||
+        edgeSoilStopTarget > 100.0F || edgeProbabilityThreshold < 0.5F ||
+        edgeProbabilityThreshold > 1.0F || edgeSoakMs < 10000UL ||
+        edgeMaxAutoPulses < 1 || edgeMaxAutoPulses > 20 ||
+        edgeCooldownMs < 60000UL || edgeSensorStaleMs < 5000UL ||
+        pumpManualMaxMs < PUMP_MIN_RUN_MS ||
+        pumpManualMaxMs > PUMP_HARD_MAX_RUN_MS ||
+        pumpAutoPulseMs < PUMP_MIN_RUN_MS ||
+        pumpAutoPulseMs > PUMP_HARD_MAX_RUN_MS || pumpDailyMaxMs == 0 ||
+        pumpDailyMaxMs > PUMP_HARD_MAX_DAILY_MS ||
+        pumpFlowMlPerSecond <= 0.0F) {
+      edgePolicyConfigured = false;
+      edgePolicyMasterEnabled = false;
+      edgePolicyAutoEnabled = false;
+      edgePolicyShadowMode = true;
+      edgeSoilStartThreshold = EDGE_DEFAULT_SOIL_START_THRESHOLD;
+      edgeSoilStopTarget = EDGE_DEFAULT_SOIL_STOP_TARGET;
+      edgeProbabilityThreshold = EDGE_DEFAULT_PROBABILITY_THRESHOLD;
+      edgeSoakMs = EDGE_DEFAULT_SOAK_MS;
+      edgeMaxAutoPulses = EDGE_DEFAULT_MAX_PULSES;
+      edgeCooldownMs = EDGE_DEFAULT_COOLDOWN_MS;
+      edgeSensorStaleMs = EDGE_DEFAULT_STALE_MS;
+      pumpManualMaxMs = PUMP_DEFAULT_MANUAL_MAX_MS;
+      pumpAutoPulseMs = PUMP_DEFAULT_AUTO_PULSE_MS;
+      pumpDailyMaxMs = PUMP_DEFAULT_DAILY_MAX_MS;
+      pumpFlowMlPerSecond = PUMP_DEFAULT_FLOW_ML_S;
+      persistEdgePolicy();
+    }
+
     pendingTerminalAckId = pumpPreferences.getString("ack_id", "");
     pendingTerminalAckStatus = pumpPreferences.getString("ack_status", "");
     pendingTerminalAckMessage = pumpPreferences.getString("ack_msg", "");
@@ -1314,12 +1945,15 @@ void initializePumpControl() {
 
     const String recoveredActiveId =
         pumpPreferences.getString("active_id", "");
+    const String recoveredActiveMode =
+        pumpPreferences.getString("active_mode", "");
     const uint32_t recoveredActiveMs =
         pumpPreferences.getUInt("active_ms", 0);
     if (recoveredActiveId.length() > 0) {
       // GPIO da LOW. Tao terminal ACK neu reset/mat dien xay ra khi command RUN
       // dang authorizing/running. Neu ACK terminal cu da co thi giu ACK cu.
-      if (pendingTerminalAckId.length() == 0) {
+      if (!isDeviceLocalPumpMode(recoveredActiveMode) &&
+          pendingTerminalAckId.length() == 0) {
         pendingTerminalAckId = recoveredActiveId;
         pendingTerminalAckStatus = "stopped";
         pendingTerminalAckMessage = "recovered_after_reset_relay_forced_off";
@@ -1334,6 +1968,9 @@ void initializePumpControl() {
     }
   }
   syncPumpDailyBudget();
+  if (pumpState != "fault" && localPumpControlAvailable()) {
+    pumpState = "local_ready";
+  }
 }
 
 void pushLatestReadingToAiServer() {
@@ -1530,6 +2167,170 @@ void handleApiPumpStatus() {
               pumpTelemetryJson(true));
 }
 
+void sendLocalPumpError(int statusCode, const String& error) {
+  String json;
+  json.reserve(96);
+  json += F("{\"accepted\":false,\"error\":");
+  appendJsonString(json, error);
+  json += '}';
+  addApiHeaders();
+  server.send(statusCode, "application/json; charset=utf-8", json);
+}
+
+void handleApiLocalPumpStart() {
+  if (!server.hasArg("seconds")) {
+    sendLocalPumpError(400, "missing_seconds");
+    return;
+  }
+  String value = server.arg("seconds");
+  value.trim();
+  if (value.length() == 0) {
+    sendLocalPumpError(400, "invalid_seconds");
+    return;
+  }
+  for (size_t index = 0; index < value.length(); ++index) {
+    if (!isDigit(value[index])) {
+      sendLocalPumpError(400, "seconds_must_be_an_integer");
+      return;
+    }
+  }
+  const uint32_t seconds = static_cast<uint32_t>(value.toInt());
+  if (seconds < 1 || seconds > 9) {
+    sendLocalPumpError(422, "seconds_must_be_between_1_and_9");
+    return;
+  }
+
+  String reason;
+  if (!startLocalManualPump(seconds * 1000UL, reason)) {
+    sendLocalPumpError(reason.startsWith("duration_") ? 422 : 409, reason);
+    return;
+  }
+
+  String json;
+  json.reserve(900);
+  json += F("{\"accepted\":true,\"pump\":");
+  json += pumpTelemetryJson(true);
+  json += '}';
+  addApiHeaders();
+  server.send(200, "application/json; charset=utf-8", json);
+}
+
+void handleApiPumpTestStart() {
+  String reason;
+  if (!startLocalPumpTest(reason)) {
+    sendLocalPumpError(reason.startsWith("duration_") ? 422 : 409, reason);
+    return;
+  }
+
+  String json;
+  json.reserve(1100);
+  json += F("{\"accepted\":true,\"test_duration_ms\":3000,"
+            "\"counts_against_daily_limit\":false,\"pump\":");
+  json += pumpTelemetryJson(true);
+  json += '}';
+  addApiHeaders();
+  server.send(200, "application/json; charset=utf-8", json);
+}
+
+void handleApiResetAiSession() {
+  if (pumpRelayOn || pumpActiveCommandId.length() > 0) {
+    sendLocalPumpError(409, "pump_must_be_idle_before_reset");
+    return;
+  }
+  if (!pumpPreferencesReady) {
+    sendLocalPumpError(503, "pump_nvs_unavailable");
+    return;
+  }
+
+  pumpDailyDateKey = currentLocalDateKey();
+  pumpDailyRuntimeMs = 0;
+  pumpActiveBudgetBaseMs = 0;
+  pumpActiveReservedMs = 0;
+  persistPumpDailyBudget();
+  clearPersistedActivePumpCommand();
+
+  historySampleCount = 0;
+  lastHistoryCaptureTime = 0;
+  memset(historySamples, 0, sizeof(historySamples));
+  resetEdgeFutureModules();
+  resetEdgeStableReadings();
+  clearEdgeWateringCycle();
+  edgeLastEvaluatedSampleId = 0;
+  latestReading.sampleId = 0;
+  latestReading.pumpPrediction = 0;
+  latestReading.pumpConfidence = 0.0F;
+  for (uint8_t index = 0; index < PROCESSED_COMMAND_CACHE_SIZE; ++index) {
+    processedPumpCommandIds[index] = "";
+    processedPumpCommandStatuses[index] = "";
+  }
+  processedPumpCommandWriteIndex = 0;
+  pumpLastError = "";
+  pumpState = pumpControlEnabled ? "idle" : "local_ready";
+  pumpStatusDirty = true;
+
+  // Lay mau moi va gui len server ngay o vong loop ke tiep.
+  lastReadTime = millis() - READ_INTERVAL_MS;
+  lastAiServerPushTime = millis() - AI_SERVER_PUSH_INTERVAL_MS;
+
+  String json;
+  json.reserve(1200);
+  json += F("{\"accepted\":true,\"sensor_history_reset\":true,"
+            "\"daily_runtime_reset\":true,\"pump\":");
+  json += pumpTelemetryJson(true);
+  json += '}';
+  addApiHeaders();
+  server.send(200, "application/json; charset=utf-8", json);
+}
+
+void handleApiLocalPumpStop() {
+  if (aiServerOfflineForFailover() && edgePolicyConfigured &&
+      edgePolicyMasterEnabled && edgePolicyAutoEnabled) {
+    edgeAutoPaused = true;
+    resetEdgeStableReadings();
+    persistEdgePolicy();
+  }
+  stopPumpImmediately("local_web_stop");
+  String json;
+  json.reserve(900);
+  json += F("{\"accepted\":true,\"pump\":");
+  json += pumpTelemetryJson(true);
+  json += '}';
+  addApiHeaders();
+  server.send(200, "application/json; charset=utf-8", json);
+}
+
+void handleApiEdgePause() {
+  edgeAutoPaused = true;
+  resetEdgeStableReadings();
+  persistEdgePolicy();
+  if (pumpMode == "edge_auto" &&
+      (pumpRelayOn || pumpActiveCommandId.length() > 0)) {
+    stopPumpImmediately("edge_auto_paused_locally");
+  }
+  edgeAutoDecision = "paused_locally";
+  pumpStatusDirty = true;
+  String json = F("{\"accepted\":true,\"pump\":");
+  json += pumpTelemetryJson(true);
+  json += '}';
+  addApiHeaders();
+  server.send(200, "application/json; charset=utf-8", json);
+}
+
+void handleApiEdgeResume() {
+  edgeAutoPaused = false;
+  resetEdgeStableReadings();
+  persistEdgePolicy();
+  edgeAutoDecision = aiServerOfflineForFailover()
+                         ? "waiting_stable_readings"
+                         : "server_control";
+  pumpStatusDirty = true;
+  String json = F("{\"accepted\":true,\"pump\":");
+  json += pumpTelemetryJson(true);
+  json += '}';
+  addApiHeaders();
+  server.send(200, "application/json; charset=utf-8", json);
+}
+
 void handleNotFound() {
   addApiHeaders();
   if (server.uri().startsWith("/api/")) {
@@ -1549,6 +2350,13 @@ void startWebServer() {
   server.on("/api/readings", HTTP_GET, handleApiReadings);
   server.on("/api/status", HTTP_GET, handleApiStatus);
   server.on("/api/pump/status", HTTP_GET, handleApiPumpStatus);
+  server.on("/api/pump/manual/start", HTTP_POST, handleApiLocalPumpStart);
+  server.on("/api/pump/test/start", HTTP_POST, handleApiPumpTestStart);
+  server.on("/api/system/reset-ai-session", HTTP_POST,
+            handleApiResetAiSession);
+  server.on("/api/pump/manual/stop", HTTP_POST, handleApiLocalPumpStop);
+  server.on("/api/pump/edge/pause", HTTP_POST, handleApiEdgePause);
+  server.on("/api/pump/edge/resume", HTTP_POST, handleApiEdgeResume);
   server.onNotFound(handleNotFound);
   server.begin();
   webServerStarted = true;
@@ -1629,7 +2437,9 @@ void printStartupInformation() {
   Serial.print("RAW_WET    : ");
   Serial.println(SOIL_RAW_WET, 2);
   Serial.println("Chu ky cap nhat: 2 giay");
-  Serial.println("Pump boot  : DISABLED; cho cau hinh tu AI Server");
+  Serial.println("Pump local : Web thu cong 1-9 giay, khong can AI Server");
+  Serial.println("Pump remote: Cho cau hinh master tu AI Server");
+  Serial.println("Pump hybrid: Edge AI tiep quan neu server mat > 30 giay");
   Serial.println("Pump caps  : 30 giay/lan, 60 giay/ngay");
   Serial.println("========================================");
 }
@@ -1692,6 +2502,8 @@ void loop() {
     lastReadTime = currentTime;
     sampleSensors();
   }
+
+  evaluateEdgeAutoFailover();
 
   if (currentTime - lastAiServerPushTime >= AI_SERVER_PUSH_INTERVAL_MS) {
     lastAiServerPushTime = currentTime;

@@ -193,6 +193,7 @@
               <span>giây</span>
             </div>
             <div class="manual-actions">
+              <button id="pump-test" class="pump-button emergency-run-button" type="button">KIỂM TRA BƠM · 3 GIÂY</button>
               <button id="pump-run" class="pump-button run-button" type="button">Xác nhận chạy bơm</button>
               <button id="pump-stop" class="pump-button stop-button" type="button">DỪNG NGAY</button>
             </div>
@@ -273,6 +274,7 @@
         <div class="export-actions">
           <a class="action-button primary-action" href="/api/v1/export.xlsx?device_id=esp32">Xuất Excel .xlsx</a>
           <a class="action-button" href="/api/v1/export.csv?device_id=esp32">Xuất CSV</a>
+          <button id="reset-ai-session" class="action-button reset-action" type="button">Reset dữ liệu AI</button>
           <a class="action-button" href="/docs" target="_blank" rel="noreferrer">API Docs</a>
         </div>
       </div>

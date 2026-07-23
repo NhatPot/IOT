@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -182,6 +183,64 @@ def recent(device_id: str, limit: int = 2000) -> list[dict[str, Any]]:
 
 def all_readings(device_id: str, limit: int = 10000) -> list[dict[str, Any]]:
     return recent(device_id, limit)
+
+
+def reset_ai_session(device_id: str) -> dict[str, int]:
+    """Clear runtime learning/actuation history while preserving configuration."""
+    ensure_pump_config(device_id)
+    now = utc_iso()
+    today = utc_now().date().isoformat()
+    with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        reading_count = int(conn.execute(
+            "SELECT COUNT(*) FROM readings WHERE device_id=?", (device_id,)
+        ).fetchone()[0])
+        command_count = int(conn.execute(
+            "SELECT COUNT(*) FROM pump_commands WHERE device_id=?", (device_id,)
+        ).fetchone()[0])
+        event_count = int(conn.execute(
+            "SELECT COUNT(*) FROM pump_events WHERE device_id=?", (device_id,)
+        ).fetchone()[0])
+        conn.execute("DELETE FROM readings WHERE device_id=?", (device_id,))
+        conn.execute("DELETE FROM pump_commands WHERE device_id=?", (device_id,))
+        conn.execute("DELETE FROM pump_events WHERE device_id=?", (device_id,))
+        conn.execute(
+            """
+            UPDATE pump_state SET
+              relay_on=0, mode='idle', pump_state='idle',
+              active_command_id=NULL, active_until=NULL, remaining_ms=0,
+              last_error=NULL, last_auto_pulse_at=NULL,
+              auto_cycle_started_at=NULL, auto_pulses_in_cycle=0,
+              daily_date=?, daily_runtime_ms=0, updated_at=?
+            WHERE device_id=?
+            """,
+            (today, now, device_id),
+        )
+        conn.execute(
+            """
+            INSERT INTO pump_events(
+              device_id, timestamp, event_type, mode, message, data_json
+            ) VALUES (?, ?, 'ai_session_reset', 'system', ?, ?)
+            """,
+            (
+                device_id,
+                now,
+                "Sensor history and pump runtime session reset by operator",
+                json.dumps(
+                    {
+                        "removed_readings": reading_count,
+                        "removed_commands": command_count,
+                        "removed_events": event_count,
+                    },
+                    separators=(",", ":"),
+                ),
+            ),
+        )
+    return {
+        "removed_readings": reading_count,
+        "removed_commands": command_count,
+        "removed_events": event_count,
+    }
 
 
 PUMP_BOOL_FIELDS = {

@@ -303,7 +303,11 @@ def update_status(device_id: str, payload: dict[str, Any]) -> dict[str, Any]:
             message=f"Device state: {state['pump_state']}; relay={'on' if state['relay_on'] else 'off'}",
         )
     cfg = db.get_pump_config(device_id)
-    if state["relay_on"] and (not cfg["master_enabled"] or state.get("control_enabled") is False):
+    if (
+        state["relay_on"]
+        and state.get("mode") not in {"local", "edge_auto", "test"}
+        and (not cfg["master_enabled"] or state.get("control_enabled") is False)
+    ):
         emergency_stop(device_id, requested_by="status-safety-interlock")
     return state
 
@@ -418,6 +422,8 @@ def auto_plan_after_ingest(
         return {"evaluated": False, "reason": "automatic control disabled"}
     reconcile_running_timeouts(device_id)
     state = db.get_pump_state(device_id)
+    if state.get("relay_on") or state.get("active_command_id"):
+        return {"evaluated": True, "queued": False, "reason": "pump is already active on the device"}
     eligible, reason = _eligible_for_auto(latest, recent, prediction, cfg)
     if not eligible:
         return {"evaluated": True, "queued": False, "reason": reason}

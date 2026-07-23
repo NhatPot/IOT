@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import csv
+import ipaddress
 import io
+import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
+from urllib.error import HTTPError, URLError
+from urllib.request import Request as UrlRequest, urlopen
 
-from fastapi import FastAPI, Header, HTTPException, Query, Response
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -18,6 +22,9 @@ from . import db
 from . import pump
 from .config import DEFAULT_DEVICE_ID, UI_DIR
 from .ml import artifacts, predict_all
+
+
+_pump_device_hosts: dict[str, str] = {}
 
 
 class ReadingIn(BaseModel):
@@ -80,7 +87,7 @@ class PumpDeviceIn(BaseModel):
 class PumpStatusIn(BaseModel):
     device_id: str = Field(default=DEFAULT_DEVICE_ID, min_length=1, max_length=64)
     relay_on: bool
-    mode: Literal["idle", "manual", "auto"] = "idle"
+    mode: Literal["idle", "manual", "auto", "local", "edge_auto", "test"] = "idle"
     pump_state: str = Field(default="idle", min_length=1, max_length=32)
     control_enabled: bool | None = None
     active_command_id: str | None = Field(default=None, max_length=128)
@@ -219,7 +226,15 @@ def pump_status(device_id: str = DEFAULT_DEVICE_ID) -> dict[str, Any]:
 @app.post("/api/v1/pump/status")
 def report_pump_status(
     report: PumpStatusIn,
+    request: Request,
 ) -> dict[str, Any]:
+    if request.client is not None:
+        try:
+            ipaddress.ip_address(request.client.host)
+        except ValueError:
+            pass
+        else:
+            _pump_device_hosts[report.device_id] = request.client.host
     # Preserve explicit JSON null so firmware can clear stale nullable state,
     # while omitted optional fields remain unchanged.
     changes = report.model_dump(exclude={"device_id"}, exclude_unset=True)
@@ -227,6 +242,65 @@ def report_pump_status(
         changes["active_until"] = report.active_until.isoformat()
     state = pump.update_status(report.device_id, changes)
     return {"accepted": True, "state": state}
+
+
+def _post_to_esp32(host: str, path: str, operation: str) -> dict[str, Any]:
+    address = f"[{host}]" if ":" in host else host
+    target = f"http://{address}{path}"
+    outbound = UrlRequest(target, data=b"", method="POST")
+    try:
+        with urlopen(outbound, timeout=4) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise HTTPException(status_code=409, detail=f"ESP32 rejected {operation}: {detail}") from exc
+    except (URLError, TimeoutError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=503, detail=f"Cannot reach the ESP32 {operation} API") from exc
+    if payload.get("accepted") is not True:
+        raise HTTPException(status_code=409, detail=str(payload.get("error") or f"ESP32 rejected {operation}"))
+    return payload
+
+
+def _post_pump_test_to_device(host: str) -> dict[str, Any]:
+    return _post_to_esp32(host, "/api/pump/test/start", "pump test")
+
+
+def _post_reset_ai_session_to_device(host: str) -> dict[str, Any]:
+    return _post_to_esp32(
+        host, "/api/system/reset-ai-session", "AI session reset"
+    )
+
+
+@app.post("/api/v1/pump/test")
+def test_pump(device_id: str = DEFAULT_DEVICE_ID) -> dict[str, Any]:
+    host = _pump_device_hosts.get(device_id)
+    if not host:
+        raise HTTPException(status_code=503, detail="ESP32 address is not available; wait for device telemetry")
+    return {"accepted": True, "device": _post_pump_test_to_device(host)}
+
+
+@app.post("/api/v1/system/reset-ai-session")
+def reset_ai_session(device_id: str = DEFAULT_DEVICE_ID) -> dict[str, Any]:
+    state = pump.status(device_id)
+    if state.get("relay_on") or state.get("active_command_id"):
+        raise HTTPException(
+            status_code=409,
+            detail="Pump must be idle before resetting the AI session",
+        )
+    host = _pump_device_hosts.get(device_id)
+    if not host:
+        raise HTTPException(
+            status_code=503,
+            detail="ESP32 address is not available; wait for device telemetry",
+        )
+    device_result = _post_reset_ai_session_to_device(host)
+    removed = db.reset_ai_session(device_id)
+    return {
+        "accepted": True,
+        "device_id": device_id,
+        "device": device_result,
+        **removed,
+    }
 
 
 @app.post("/api/v1/pump/commands")

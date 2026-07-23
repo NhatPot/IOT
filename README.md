@@ -14,8 +14,9 @@ python -m uvicorn ai_server.app.main:app --host 0.0.0.0 --port 8000
 
 The dashboard and ESP32 API are intended for one operator on a trusted LAN and
 do not require access tokens. The server still enforces finite run times,
-cooldowns, daily limits and the ESP32 command checks. Do not expose port 8000
-to the public Internet.
+cooldowns, daily limits and the ESP32 command checks. A dedicated pump-test
+command is always finite at three seconds but intentionally does not consume
+the irrigation daily budget. Do not expose port 8000 to the public Internet.
 
 The server dashboard is `http://<computer-lan-ip>:8000/`.
 The current development machine uses `http://192.168.31.115:8000/`.
@@ -46,3 +47,16 @@ until it receives valid server configuration.
 Read [`docs/PUMP_CONTROL.md`](docs/PUMP_CONTROL.md) before connecting a relay or
 pump. It documents the state machine, API, default limits, software-only
 checks, and the later supervised hardware commissioning sequence.
+
+## Reset the AI runtime session
+
+The **Reset dữ liệu AI** button in the sensor-log toolbar starts a new runtime
+session on both the AI Server and ESP32. After an explicit confirmation it
+removes sensor readings, old pump commands/events, the active watering-cycle
+history and the daily runtime counter. Trained model artifacts, thresholds and
+pump configuration are preserved. The reset is rejected while the relay or a
+pump command is active.
+
+This operation is intentionally destructive and can allow a new automatic
+watering cycle on the same day. Use it only while supervising the system and
+after checking the actual soil moisture and water already delivered.

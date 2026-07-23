@@ -147,9 +147,12 @@ body:has(#pump:target) .nav-link[data-view-target="pump"] { border-color: rgba(8
 .log-panel { margin-top: 14px; }
 .log-head p { margin: 6px 0 0; color: var(--muted); font-size: .72rem; }
 .export-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.action-button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(10,39,31,.76); color: #cce9de; text-decoration: none; font-size: .73rem; font-weight: 720; }
+.action-button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(10,39,31,.76); color: #cce9de; text-decoration: none; font: inherit; font-size: .73rem; font-weight: 720; cursor: pointer; }
 .action-button:hover { border-color: var(--line-strong); color: white; }
 .primary-action { border-color: rgba(84,230,170,.46); background: rgba(84,230,170,.12); color: var(--green-bright); }
+.reset-action { border-color: rgba(255,116,122,.4); background: rgba(255,116,122,.09); color: #ffb3b7; }
+.reset-action:hover { border-color: rgba(255,116,122,.7); color: #ffd5d7; }
+.reset-action:disabled { cursor: wait; opacity: .55; }
 .table-wrap { max-height: 430px; overflow: auto; margin-top: 15px; border: 1px solid var(--line); border-radius: 14px; scrollbar-color: #326c58 transparent; scrollbar-width: thin; }
 table { width: 100%; min-width: 900px; border-collapse: collapse; font-size: .76rem; }
 thead { position: sticky; top: 0; z-index: 2; background: #0d3a2e; }
@@ -209,10 +212,12 @@ footer { display: flex; justify-content: space-between; gap: 14px; margin-top: 1
 .duration-field input, .token-field input, .config-fields input { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; color: white; }
 .duration-field input { padding: 10px 12px; font-size: .85rem; font-weight: 750; }
 .duration-field span, .config-fields em { padding-right: 11px; color: var(--muted-2); white-space: nowrap; font-size: .67rem; font-style: normal; }
-.manual-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+.manual-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .pump-button, .save-config-button, .dialog-actions button { min-height: 39px; border: 1px solid transparent; border-radius: 10px; cursor: pointer; font-size: .7rem; font-weight: 820; letter-spacing: .02em; }
 .run-button { border-color: rgba(84,230,170,.42) !important; background: linear-gradient(135deg, rgba(31,137,96,.82), rgba(19,91,70,.84)) !important; color: #ecfff8 !important; }
 .run-button:hover { filter: brightness(1.12); }
+.emergency-run-button { border-color: rgba(245,201,106,.5) !important; background: linear-gradient(135deg, rgba(155,100,24,.82), rgba(104,59,16,.86)) !important; color: #ffe4ab !important; }
+.emergency-run-button:hover { filter: brightness(1.12); }
 .stop-button { border-color: rgba(255,116,122,.5); background: rgba(255,116,122,.115); color: #ffafb3; }
 .stop-button:hover { background: rgba(255,116,122,.2); color: white; }
 .pump-button:disabled, .save-config-button:disabled, .dialog-actions button:disabled { cursor: not-allowed; filter: grayscale(.5); opacity: .45; }

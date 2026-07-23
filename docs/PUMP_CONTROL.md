@@ -44,6 +44,11 @@ Firmware còn áp dụng giới hạn tuyệt đối không thể tăng từ ser
 giây cho một lần chạy và 60 giây mỗi ngày. Ngân sách ngày được lưu bằng
 `Preferences`, nên khởi động lại ESP32 không xóa giới hạn đã dùng.
 
+Lệnh kiểm tra phần cứng `POST /api/pump/test/start` là ngoại lệ tách biệt với
+RUN tưới: thời gian được đóng cứng ở 3 giây và vẫn dùng timer tự ngắt, nhưng
+không đọc hoặc cộng `daily_max_seconds`. Mục đích duy nhất là kiểm tra relay,
+nguồn và máy bơm; không dùng endpoint này cho lịch tưới thực tế.
+
 Với lưu lượng danh định, lượng nước ước tính là:
 
 | Thời gian | Lượng nước danh định |

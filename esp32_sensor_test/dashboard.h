@@ -95,6 +95,7 @@ const char DASHBOARD_HTML[] PROGMEM = R"DASHBOARD(
     .prediction .metric-value { font-size: clamp(21px, 3vw, 30px); }
     .chart-panel { grid-column: span 8; padding: 20px; }
     .detail-panel { grid-column: span 4; padding: 20px; }
+    .pump-panel { grid-column: span 12; padding: 20px; }
     .table-panel { grid-column: span 12; padding: 20px; }
     .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 17px; }
     .panel-title { font-size: 16px; font-weight: 680; }
@@ -114,6 +115,40 @@ const char DASHBOARD_HTML[] PROGMEM = R"DASHBOARD(
     }
     button:hover { transform: translateY(-1px); background: rgba(94,233,164,.16); border-color: rgba(94,233,164,.42); }
     button.secondary { border-color: var(--line); background: rgba(255,255,255,.035); color: var(--muted); }
+    button.primary { border-color: rgba(94,233,164,.52); background: linear-gradient(135deg, rgba(35,139,99,.88), rgba(20,91,70,.88)); }
+    button.emergency { border-color: rgba(255,199,104,.58); background: linear-gradient(135deg, rgba(164,104,21,.82), rgba(112,63,15,.82)); color: #ffe2a8; }
+    button.danger { border-color: rgba(255,122,122,.55); background: rgba(255,122,122,.12); color: #ffb2b2; }
+    button:disabled { cursor: not-allowed; opacity: .45; transform: none; }
+    .pump-status-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; }
+    .pump-status-card { min-height: 92px; padding: 13px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.025); }
+    .pump-status-card span { display: block; color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; }
+    .pump-status-card strong { display: block; margin-top: 9px; font-size: 19px; }
+    .pump-status-card strong.on { color: var(--green); }
+    .pump-status-card small { display: block; margin-top: 5px; color: #779f90; font-size: 10px; }
+    .pump-safety { margin: 12px 0; padding: 10px 12px; border: 1px solid rgba(255,199,104,.22); border-radius: 12px; background: rgba(255,199,104,.055); color: #d8bf89; font-size: 11px; line-height: 1.5; }
+    .edge-failover { margin: 12px 0; padding: 13px; border: 1px solid rgba(96,216,232,.18); border-radius: 14px; background: rgba(96,216,232,.035); }
+    .edge-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+    .edge-head strong { font-size: 13px; }
+    .edge-head span { color: var(--muted); font-size: 10px; }
+    .edge-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; }
+    .edge-item { padding: 10px; border: 1px solid rgba(155,255,211,.10); border-radius: 11px; background: rgba(3,18,15,.42); }
+    .edge-item span { display: block; color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: .07em; }
+    .edge-item strong { display: block; margin-top: 6px; font-size: 12px; }
+    .edge-item small { display: block; margin-top: 4px; color: #779f90; font-size: 9px; line-height: 1.35; }
+    .edge-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 9px; }
+    .edge-actions button { padding: 7px 10px; font-size: 10px; }
+    .pump-controls { display: grid; grid-template-columns: minmax(250px,.8fr) minmax(300px,1.2fr); gap: 14px; align-items: end; }
+    .preset-group { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; }
+    .preset-group button.active { border-color: rgba(94,233,164,.58); background: rgba(94,233,164,.18); color: var(--green); }
+    .duration-label { display: block; margin: 11px 0 6px; color: var(--muted); font-size: 11px; }
+    .duration-input { display: flex; align-items: center; overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: rgba(3,18,15,.62); }
+    .duration-input input { width: 100%; min-width: 0; padding: 10px 12px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-weight: 700; }
+    .duration-input span { padding-right: 12px; color: var(--muted); font-size: 11px; }
+    .pump-actions { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; }
+    .pump-actions button { min-height: 42px; }
+    .pump-message { min-height: 17px; margin: 9px 2px 0; color: var(--muted); font-size: 11px; }
+    .pump-message.success { color: var(--green); }
+    .pump-message.error { color: var(--red); }
     .table-wrap { overflow: auto; max-height: 350px; border: 1px solid var(--line); border-radius: 14px; }
     table { width: 100%; border-collapse: collapse; min-width: 950px; font-size: 12px; }
     th { position: sticky; top: 0; z-index: 1; background: #11352c; color: #ccebdd; text-align: left; font-weight: 650; }
@@ -125,12 +160,15 @@ const char DASHBOARD_HTML[] PROGMEM = R"DASHBOARD(
     @media (max-width: 900px) {
       .metric { grid-column: span 6; }
       .chart-panel, .detail-panel { grid-column: span 12; }
+      .pump-status-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+      .edge-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
     }
     @media (max-width: 560px) {
       .shell { width: min(100% - 18px, 1240px); padding-top: 18px; }
       header { align-items: flex-start; flex-direction: column; }
       .metric { grid-column: span 12; min-height: 126px; }
       .panel-head { align-items: flex-start; flex-direction: column; }
+      .pump-status-grid, .pump-controls, .pump-actions, .edge-grid { grid-template-columns: 1fr; }
       canvas { height: 220px; }
     }
   </style>
@@ -170,6 +208,55 @@ const char DASHBOARD_HTML[] PROGMEM = R"DASHBOARD(
         <div id="predictionNote" class="metric-note">Chưa điều khiển bơm</div>
       </article>
 
+      <article class="panel pump-panel">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">Bơm thủ công tại ESP32</div>
+            <div class="subtitle">Điều khiển cục bộ, vẫn hoạt động khi AI Server mất kết nối</div>
+          </div>
+          <div id="localPumpBadge" class="status-pill"><span class="dot"></span><span>Đang kiểm tra</span></div>
+        </div>
+        <div class="pump-status-grid">
+          <div class="pump-status-card"><span>Relay</span><strong id="localPumpRelay">TẮT</strong><small id="localPumpState">Đang chờ lệnh</small></div>
+          <div class="pump-status-card"><span>Thời gian còn lại</span><strong><b id="localPumpRemaining">0.0</b> giây</strong><small>Tự ngắt bằng timer trên ESP32</small></div>
+          <div class="pump-status-card"><span>Đã bơm hôm nay</span><strong id="localPumpDaily">0 / 12 giây</strong><small id="localPumpVolume">≈ 0 mL</small></div>
+          <div class="pump-status-card"><span>Nguồn điều khiển</span><strong id="localPumpMode">CỤC BỘ</strong><small>Không cần AI Server</small></div>
+        </div>
+        <div class="pump-safety"><strong>Chế độ an toàn:</strong> lệnh luôn có thời hạn và relay tự tắt trên ESP32. Chỉ chạy khi máy bơm đã ngập trong nước và relay được đấu đúng sơ đồ.</div>
+        <div class="edge-failover">
+          <div class="edge-head"><strong>AI dự phòng trên ESP32</strong><span>Tiếp quản sau 30 giây mất AI Server</span></div>
+          <div class="edge-grid">
+            <div class="edge-item"><span>AI Server</span><strong id="edgeServerState">ĐANG KIỂM TRA</strong><small id="edgeServerNote">Chờ đồng bộ cấu hình</small></div>
+            <div class="edge-item"><span>Chính sách đã lưu</span><strong id="edgePolicyState">CHƯA CÓ</strong><small id="edgePolicyNote">Master · Auto · Shadow</small></div>
+            <div class="edge-item"><span>Quyết định hiện tại</span><strong id="edgeDecision">ĐANG KHỞI ĐỘNG</strong><small id="edgeDecisionNote">Cần 3 mẫu ổn định</small></div>
+            <div class="edge-item"><span>Chu kỳ tự động</span><strong id="edgeCycle">0 / 3 XUNG</strong><small id="edgeWait">Sẵn sàng đánh giá</small></div>
+          </div>
+          <div class="edge-actions">
+            <button id="edgePause" class="danger" type="button" onclick="setEdgePause(true)">Tạm dừng AI dự phòng</button>
+            <button id="edgeResume" type="button" onclick="setEdgePause(false)">Bật lại AI dự phòng</button>
+          </div>
+        </div>
+        <div class="pump-controls">
+          <div>
+            <div class="preset-group" role="group" aria-label="Thời gian bơm nhanh">
+              <button type="button" data-pump-seconds="1" onclick="setPumpDuration(1)">1 giây</button>
+              <button type="button" class="active" data-pump-seconds="3" onclick="setPumpDuration(3)">3 giây</button>
+              <button type="button" data-pump-seconds="5" onclick="setPumpDuration(5)">5 giây</button>
+            </div>
+            <label class="duration-label" for="localPumpDuration">Thời gian chạy thủ công (1–9 giây)</label>
+            <div class="duration-input"><input id="localPumpDuration" type="number" min="1" max="9" step="1" value="3" inputmode="numeric"><span>giây</span></div>
+          </div>
+          <div>
+            <div class="pump-actions">
+              <button id="localPumpEmergency" class="emergency" type="button" onclick="requestPumpTest()">KIỂM TRA BƠM · 3 GIÂY</button>
+              <button id="localPumpRun" class="primary" type="button" onclick="requestLocalPump()">Xác nhận chạy bơm · ≈ 80 mL</button>
+              <button id="localPumpStop" class="danger" type="button" onclick="stopLocalPump()">DỪNG NGAY</button>
+            </div>
+            <div id="localPumpMessage" class="pump-message">Lệnh được xử lý trực tiếp trên ESP32 và không phụ thuộc AI Server.</div>
+          </div>
+        </div>
+      </article>
+
       <article class="panel chart-panel">
         <div class="panel-head">
           <div class="panel-title">Biểu đồ 60 mẫu gần nhất</div>
@@ -194,7 +281,7 @@ const char DASHBOARD_HTML[] PROGMEM = R"DASHBOARD(
           <div class="detail-row"><span>Mẫu số</span><strong id="sampleId">--</strong></div>
           <div class="detail-row"><span>Cập nhật</span><strong id="updatedAt">--</strong></div>
         </div>
-        <p class="footnote">API chỉ đọc. Dự đoán chưa kích hoạt relay hoặc máy bơm.</p>
+        <p class="footnote">Dự đoán cảm biến và điều khiển thủ công cục bộ là hai chức năng độc lập.</p>
       </aside>
 
       <article class="panel table-panel">
@@ -231,6 +318,9 @@ const char DASHBOARD_HTML[] PROGMEM = R"DASHBOARD(
     let records = loadRecords();
     let lastSampleId = records.length ? records[records.length - 1].sample_id : -1;
     let pollTimer;
+    let pumpPollTimer;
+    let latestLocalPump = null;
+    let localPumpBusy = false;
 
     const $ = id => document.getElementById(id);
     const show = (value, digits = 1) => value == null ? '--' : Number(value).toFixed(digits);
@@ -269,6 +359,201 @@ const char DASHBOARD_HTML[] PROGMEM = R"DASHBOARD(
       $('prediction').textContent = needWater ? 'CẦN TƯỚI' : 'ĐỦ NƯỚC';
       $('predictionNote').textContent = needWater ? 'Mô hình đề xuất bật bơm' : 'Mô hình đề xuất tắt bơm';
       $('predictionCard').classList.toggle('need', needWater);
+      if (d.pump) updateLocalPump(d.pump);
+    }
+
+    function pumpErrorText(code) {
+      const messages = {
+        missing_seconds: 'Chưa chọn thời gian chạy.',
+        invalid_seconds: 'Thời gian chạy không hợp lệ.',
+        seconds_must_be_an_integer: 'Thời gian phải là số nguyên.',
+        seconds_must_be_between_1_and_9: 'Thời gian phải từ 1 đến 9 giây.',
+        duration_exceeds_local_limit: 'Thời gian vượt giới hạn thủ công đã cấu hình.',
+        daily_runtime_limit_reached: 'Đã hết tổng thời gian bơm cho phép trong ngày.',
+        pump_busy: 'Máy bơm đang thực hiện một lệnh khác.',
+        deadline_timer_unavailable: 'Timer tự ngắt của ESP32 chưa sẵn sàng.',
+        pump_nvs_unavailable: 'Bộ nhớ giới hạn an toàn chưa sẵn sàng.'
+      };
+      return messages[code] || code || 'ESP32 từ chối lệnh bơm.';
+    }
+
+    function setLocalPumpMessage(text, kind = '') {
+      const el = $('localPumpMessage');
+      el.textContent = text;
+      el.className = 'pump-message' + (kind ? ' ' + kind : '');
+    }
+
+    function selectedPumpSeconds() {
+      return Number($('localPumpDuration').value);
+    }
+
+    function updatePumpEstimate() {
+      const seconds = selectedPumpSeconds();
+      const flow = Number(latestLocalPump?.flow_ml_s) || 26.6667;
+      const volume = Number.isFinite(seconds) ? Math.max(0, seconds * flow) : 0;
+      $('localPumpRun').textContent = `Xác nhận chạy bơm · ≈ ${volume.toFixed(0)} mL`;
+      document.querySelectorAll('[data-pump-seconds]').forEach(button => {
+        button.classList.toggle('active', Number(button.dataset.pumpSeconds) === seconds);
+      });
+    }
+
+    function edgeDecisionText(code) {
+      const labels = {
+        startup_grace: 'CHỜ KHỞI ĐỘNG',
+        server_control: 'SERVER ĐANG ĐIỀU KHIỂN',
+        no_cached_policy: 'CHƯA CÓ CẤU HÌNH',
+        master_disabled: 'KHÓA TỔNG ĐANG TẮT',
+        auto_disabled: 'TỰ ĐỘNG ĐANG TẮT',
+        paused_locally: 'ĐÃ TẠM DỪNG TẠI ESP32',
+        shadow_mode: 'CHỈ DỰ ĐOÁN',
+        local_safety_unavailable: 'KHÓA AN TOÀN LỖI',
+        sensor_invalid: 'CẢM BIẾN KHÔNG HỢP LỆ',
+        soil_target_reached: 'ĐÃ ĐẠT MỤC TIÊU',
+        soil_above_start: 'CHƯA CẦN TƯỚI',
+        confidence_below_threshold: 'AI CHƯA ĐỦ TIN CẬY',
+        waiting_stable_readings: 'ĐANG XÁC NHẬN MẪU',
+        soil_readings_unstable: 'SỐ LIỆU CHƯA ỔN ĐỊNH',
+        pump_busy: 'BƠM ĐANG BẬN',
+        pumping: 'ĐANG BƠM TỰ ĐỘNG',
+        soaking: 'ĐANG CHỜ NGẤM',
+        cooldown: 'ĐANG COOLDOWN',
+        daily_runtime_limit_reached: 'ĐÃ HẾT HẠN MỨC NGÀY'
+      };
+      if (String(code || '').startsWith('start_rejected:')) return 'LỆNH BỊ TỪ CHỐI';
+      return labels[code] || String(code || 'CHƯA XÁC ĐỊNH').replaceAll('_', ' ').toUpperCase();
+    }
+
+    function updateLocalPump(pump) {
+      latestLocalPump = pump || {};
+      const relayOn = Boolean(pump?.relay_on);
+      const available = Boolean(pump?.local_control_available);
+      const remainingMs = Math.max(0, Number(pump?.remaining_ms) || 0);
+      const dailyMs = Math.max(0, Number(pump?.daily_runtime_ms) || 0);
+      const dailyLimitMs = Math.max(1000, Number(pump?.limits?.daily_max_ms) || 12000);
+      const manualLimitMs = Math.min(9000, Math.max(1000, Number(pump?.limits?.manual_max_ms) || 9000));
+      const flow = Number(pump?.flow_ml_s) || 26.6667;
+
+      $('localPumpRelay').textContent = relayOn ? 'ĐANG BẬT' : 'TẮT';
+      $('localPumpRelay').className = relayOn ? 'on' : '';
+      $('localPumpState').textContent = relayOn ? 'Đang bơm và tự đếm ngược' : (available ? 'Sẵn sàng nhận lệnh cục bộ' : 'Điều khiển cục bộ chưa sẵn sàng');
+      $('localPumpRemaining').textContent = (remainingMs / 1000).toFixed(1);
+      $('localPumpDaily').textContent = `${(dailyMs / 1000).toFixed(1)} / ${(dailyLimitMs / 1000).toFixed(0)} giây`;
+      $('localPumpVolume').textContent = `≈ ${(dailyMs / 1000 * flow).toFixed(0)} mL hôm nay`;
+      $('localPumpMode').textContent = pump?.mode === 'local' ? 'WEB ESP32' : (pump?.mode === 'edge_auto' ? 'AI ESP32' : (pump?.mode === 'test' ? 'TEST 3 GIÂY' : String(pump?.mode || 'CỤC BỘ').toUpperCase()));
+
+      const edge = pump?.edge_auto || {};
+      const serverReachable = Boolean(pump?.ai_server_reachable);
+      $('edgeServerState').textContent = serverReachable ? 'TRỰC TUYẾN' : (edge.decision === 'startup_grace' ? 'ĐANG CHỜ' : 'MẤT KẾT NỐI');
+      const lastSeen = Number(pump?.ai_server_last_seen_ms_ago);
+      $('edgeServerNote').textContent = serverReachable ? 'Server giữ quyền điều khiển' : (Number.isFinite(lastSeen) ? `Lần cuối ${Math.round(lastSeen / 1000)} giây trước` : 'Chưa kết nối từ lúc khởi động');
+      const policyLive = Boolean(edge.policy_cached && edge.master_enabled && edge.auto_enabled && !edge.shadow_mode && !edge.paused);
+      $('edgePolicyState').textContent = !edge.policy_cached ? 'CHƯA CÓ' : (edge.paused ? 'TẠM DỪNG' : (policyLive ? 'SẴN SÀNG' : (edge.shadow_mode ? 'SHADOW MODE' : 'ĐANG KHÓA')));
+      $('edgePolicyNote').textContent = `Ngưỡng ${Number(edge.soil_start_threshold ?? 0).toFixed(1)}% · AI ≥ ${(Number(edge.probability_threshold ?? 0) * 100).toFixed(0)}%`;
+      $('edgeDecision').textContent = edgeDecisionText(edge.decision);
+      $('edgeDecisionNote').textContent = `${Number(edge.stable_readings || 0)} / ${Number(edge.required_stable_readings || 3)} mẫu ổn định`;
+      $('edgeCycle').textContent = `${Number(edge.pulses_in_cycle || 0)} / ${Number(edge.max_pulses || 3)} XUNG`;
+      const waitMs = Math.max(0, Number(edge.wait_remaining_ms) || 0);
+      $('edgeWait').textContent = waitMs > 0 ? `Còn ${Math.ceil(waitMs / 1000)} giây` : (edge.failover_active ? 'AI cục bộ đang giám sát' : 'Chưa tiếp quản relay');
+      $('edgePause').disabled = Boolean(edge.paused);
+      $('edgeResume').disabled = !Boolean(edge.paused);
+
+      const badge = $('localPumpBadge');
+      badge.className = 'status-pill ' + (available ? 'online' : 'offline');
+      badge.lastElementChild.textContent = available ? 'Điều khiển cục bộ sẵn sàng' : 'Chưa sẵn sàng';
+      $('localPumpDuration').max = String(Math.max(1, Math.floor(manualLimitMs / 1000)));
+      $('localPumpRun').disabled = localPumpBusy || !available || relayOn;
+      $('localPumpEmergency').disabled = localPumpBusy || !available || relayOn;
+      updatePumpEstimate();
+    }
+
+    function setPumpDuration(seconds) {
+      $('localPumpDuration').value = String(seconds);
+      updatePumpEstimate();
+    }
+
+    async function pollLocalPump() {
+      try {
+        const response = await fetch('/api/pump/status', { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        updateLocalPump(await response.json());
+      } catch (_) {
+        const badge = $('localPumpBadge');
+        badge.className = 'status-pill offline';
+        badge.lastElementChild.textContent = 'Mất kết nối điều khiển';
+      }
+    }
+
+    async function runLocalPump(seconds, testMode = false) {
+      const maximum = Number($('localPumpDuration').max) || 9;
+      if (!Number.isInteger(seconds) || seconds < 1 || (!testMode && seconds > maximum)) {
+        setLocalPumpMessage(`Thời gian phải là số nguyên từ 1 đến ${maximum} giây.`, 'error');
+        return;
+      }
+      const flow = Number(latestLocalPump?.flow_ml_s) || 26.6667;
+      const prompt = testMode
+        ? `KIỂM TRA BƠM trong ${seconds} giây (≈ ${(seconds * flow).toFixed(0)} mL)? Lần test này không tính vào hạn mức tưới ngày. Hãy chắc chắn máy bơm đang ngập nước.`
+        : `Chạy máy bơm cục bộ trong ${seconds} giây (≈ ${(seconds * flow).toFixed(0)} mL)?`;
+      if (!confirm(prompt)) return;
+      localPumpBusy = true;
+      $('localPumpRun').disabled = true;
+      $('localPumpEmergency').disabled = true;
+      setLocalPumpMessage(testMode ? 'Đang gửi lệnh kiểm tra trực tiếp đến ESP32...' : 'Đang gửi lệnh trực tiếp đến ESP32...');
+      try {
+        const endpoint = testMode ? '/api/pump/test/start' : `/api/pump/manual/start?seconds=${seconds}`;
+        const response = await fetch(endpoint, { method: 'POST', cache: 'no-store' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.accepted !== true) throw new Error(pumpErrorText(data.error));
+        if (data.pump) updateLocalPump(data.pump);
+        setLocalPumpMessage(`${testMode ? 'Kiểm tra bơm' : 'Máy bơm'} đang chạy ${seconds} giây và sẽ tự tắt trên ESP32.${testMode ? ' Lần chạy này không trừ hạn mức ngày.' : ''}`, 'success');
+      } catch (error) {
+        setLocalPumpMessage(error.message || 'Không gửi được lệnh bơm.', 'error');
+      } finally {
+        localPumpBusy = false;
+        await pollLocalPump();
+      }
+    }
+
+    async function requestLocalPump() {
+      await runLocalPump(selectedPumpSeconds(), false);
+    }
+
+    async function requestPumpTest() {
+      await runLocalPump(3, true);
+    }
+
+    async function stopLocalPump() {
+      $('localPumpStop').disabled = true;
+      setLocalPumpMessage('Đang dừng relay...');
+      try {
+        const response = await fetch('/api/pump/manual/stop', { method: 'POST', cache: 'no-store' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.accepted !== true) throw new Error(pumpErrorText(data.error));
+        if (data.pump) updateLocalPump(data.pump);
+        setLocalPumpMessage('Relay đã tắt.', 'success');
+      } catch (error) {
+        setLocalPumpMessage(error.message || 'Không gửi được lệnh dừng.', 'error');
+      } finally {
+        $('localPumpStop').disabled = false;
+        await pollLocalPump();
+      }
+    }
+
+    async function setEdgePause(paused) {
+      const action = paused ? 'tạm dừng' : 'bật lại';
+      if (!confirm(`${action[0].toUpperCase() + action.slice(1)} AI dự phòng trên ESP32?`)) return;
+      $('edgePause').disabled = true;
+      $('edgeResume').disabled = true;
+      try {
+        const response = await fetch(paused ? '/api/pump/edge/pause' : '/api/pump/edge/resume', { method: 'POST', cache: 'no-store' });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.accepted !== true) throw new Error(data.error || 'ESP32 từ chối thay đổi.');
+        if (data.pump) updateLocalPump(data.pump);
+        setLocalPumpMessage(paused ? 'AI dự phòng đã tạm dừng và relay edge đã tắt.' : 'AI dự phòng đã bật lại; ESP32 sẽ xác nhận lại 3 mẫu trước khi bơm.', 'success');
+      } catch (error) {
+        setLocalPumpMessage(error.message || 'Không thay đổi được AI dự phòng.', 'error');
+      } finally {
+        await pollLocalPump();
+      }
     }
 
     function appendRecord(d) {
@@ -507,9 +792,13 @@ const char DASHBOARD_HTML[] PROGMEM = R"DASHBOARD(
     }
 
     window.addEventListener('resize', drawChart);
+    $('localPumpDuration').addEventListener('input', updatePumpEstimate);
     renderRecords();
+    updatePumpEstimate();
     poll();
+    pollLocalPump();
     pollTimer = setInterval(poll, 2000);
+    pumpPollTimer = setInterval(pollLocalPump, 750);
   </script>
 </body>
 </html>

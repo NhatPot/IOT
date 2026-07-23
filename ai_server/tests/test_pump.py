@@ -223,6 +223,169 @@ def test_device_status_explicit_null_clears_stale_fields(client):
     assert state["last_error"] is None
 
 
+def test_local_esp32_manual_run_is_independent_from_remote_master(client):
+    response = client.post(
+        "/api/v1/pump/status",
+        json={
+            "device_id": "esp32",
+            "relay_on": True,
+            "mode": "local",
+            "pump_state": "running",
+            "control_enabled": False,
+            "active_command_id": "local-web-123",
+            "remaining_ms": 3000,
+            "daily_runtime_ms": 3000,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["state"]["mode"] == "local"
+    assert db.pending_pump_command("esp32") is None
+
+
+def test_edge_auto_failover_run_is_not_emergency_stopped_by_server(client):
+    response = client.post(
+        "/api/v1/pump/status",
+        json={
+            "device_id": "esp32",
+            "relay_on": True,
+            "mode": "edge_auto",
+            "pump_state": "running",
+            "control_enabled": False,
+            "active_command_id": "edge-ai-123",
+            "remaining_ms": 2500,
+            "daily_runtime_ms": 3000,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["state"]["mode"] == "edge_auto"
+    assert db.pending_pump_command("esp32") is None
+
+
+def test_local_pump_test_is_forwarded_without_daily_server_command(client, monkeypatch):
+    main._pump_device_hosts["esp32"] = "192.0.2.10"
+    monkeypatch.setattr(
+        main,
+        "_post_pump_test_to_device",
+        lambda host: {
+            "accepted": True,
+            "test_duration_ms": 3000,
+            "counts_against_daily_limit": False,
+        },
+    )
+    try:
+        response = client.post("/api/v1/pump/test?device_id=esp32")
+    finally:
+        main._pump_device_hosts.pop("esp32", None)
+    assert response.status_code == 200, response.text
+    assert response.json()["device"]["counts_against_daily_limit"] is False
+    assert db.pending_pump_command("esp32") is None
+
+
+def test_device_test_mode_does_not_trigger_remote_safety_stop(client):
+    response = client.post(
+        "/api/v1/pump/status",
+        json={
+            "device_id": "esp32",
+            "relay_on": True,
+            "mode": "test",
+            "pump_state": "running",
+            "control_enabled": False,
+            "active_command_id": "pump-test-123",
+            "remaining_ms": 3000,
+            "daily_runtime_ms": 60000,
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["state"]["mode"] == "test"
+    assert db.pending_pump_command("esp32") is None
+
+
+def test_reset_ai_session_clears_runtime_but_preserves_configuration(client, monkeypatch):
+    _enable(client, auto_enabled=True, shadow_mode=False, daily_max_seconds=30)
+    db.insert_reading(
+        {
+            "device_id": "esp32",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "temperature_c": 30.0,
+            "air_humidity_pct": 60.0,
+            "soil_percent": 20.0,
+            "soil_dataset": 400.0,
+            "soil_raw": 2600,
+            "soil_mV": 2200,
+            "pump_prediction": 1,
+            "source": "esp32",
+        }
+    )
+    db.update_pump_state(
+        "esp32",
+        {
+            "relay_on": False,
+            "mode": "idle",
+            "pump_state": "idle",
+            "active_command_id": None,
+            "daily_runtime_ms": 29000,
+            "auto_pulses_in_cycle": 3,
+        },
+    )
+    db.append_pump_event("esp32", "old_event", mode="auto")
+    main._pump_device_hosts["esp32"] = "192.0.2.10"
+    monkeypatch.setattr(
+        main,
+        "_post_reset_ai_session_to_device",
+        lambda host: {
+            "accepted": True,
+            "sensor_history_reset": True,
+            "daily_runtime_reset": True,
+        },
+    )
+    try:
+        response = client.post("/api/v1/system/reset-ai-session?device_id=esp32")
+    finally:
+        main._pump_device_hosts.pop("esp32", None)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["removed_readings"] == 1
+    assert db.recent("esp32", 10) == []
+    state = db.get_pump_state("esp32")
+    assert state["daily_runtime_ms"] == 0
+    assert state["auto_pulses_in_cycle"] == 0
+    cfg = db.get_pump_config("esp32")
+    assert cfg["master_enabled"] is True
+    assert cfg["auto_enabled"] is True
+    assert cfg["shadow_mode"] is False
+    events = db.pump_events("esp32", 10)
+    assert len(events) == 1
+    assert events[0]["event_type"] == "ai_session_reset"
+
+
+def test_reset_ai_session_requires_idle_pump(client, monkeypatch):
+    db.update_pump_state(
+        "esp32",
+        {
+            "relay_on": True,
+            "mode": "local",
+            "pump_state": "running",
+            "active_command_id": "local-web-1",
+            "remaining_ms": 1000,
+        },
+    )
+    main._pump_device_hosts["esp32"] = "192.0.2.10"
+    called = False
+
+    def should_not_call(host):
+        nonlocal called
+        called = True
+        return {"accepted": True}
+
+    monkeypatch.setattr(main, "_post_reset_ai_session_to_device", should_not_call)
+    try:
+        response = client.post("/api/v1/system/reset-ai-session?device_id=esp32")
+    finally:
+        main._pump_device_hosts.pop("esp32", None)
+    assert response.status_code == 409
+    assert called is False
+
+
 def test_config_cross_field_validation(client):
     response = client.put(
         "/api/v1/pump/config",

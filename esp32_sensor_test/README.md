@@ -39,14 +39,57 @@ Dia chi truy cap:
 - `GET /api/readings`: mau cam bien moi nhat, cap nhat moi 2 giay.
 - `GET /api/status`: thong tin ket noi, hieu chuan va nguong dataset.
 - `GET /api/pump/status`: trang thai relay, lenh, thoi gian con lai va gioi han.
+- `POST /api/pump/manual/start?seconds=3`: chay bom cuc bo 1-9 giay.
+- `POST /api/pump/test/start`: chay test co dinh 3 giay, khong cong han muc ngay.
+- `POST /api/pump/manual/stop`: dung relay ngay lap tuc.
+- `POST /api/pump/edge/pause`: khoa AI du phong tai ESP32 va tat xung edge.
+- `POST /api/pump/edge/resume`: bo khoa, sau do bat buoc xac nhan lai 3 mau.
+- `POST /api/system/reset-ai-session`: xoa lich su AI cuc bo, chu ky tuoi va
+  bo dem bom trong ngay; chi chap nhan khi relay dang tat.
 
-API tren ESP32 chi cho doc. Lenh RUN/STOP duoc tao tren AI Server. Firmware:
+Lenh thu cong tren dashboard ESP32 duoc xu ly cuc bo va khong can AI Server.
+Lenh tu dong/tu xa van co the duoc tao tren AI Server. Firmware hoat dong theo
+kien truc hybrid:
 
 - Lay cau hinh moi 5 giay tai `GET /api/v1/pump/config`.
+- Luu ban cau hinh an toan cuoi cung vao NVS, gom khoa tong, Auto AI, Shadow,
+  nguong dat, xac suat, thoi gian xung, cho ngam, cooldown va han muc ngay.
 - Hoi lenh moi 1 giay tai `GET /api/v1/pump/commands/next`.
 - Gui ACK `accepted`, `running`, `completed`, `stopped`, `rejected` hoac
   `failed` ve AI Server.
 - Gui telemetry may bom dinh ky ve `POST /api/v1/pump/status`.
+
+## AI tu dong ngoai tuyen (hybrid failover)
+
+Khi AI Server hoat dong, server giu quyen lap lich va ESP32 khong tu tao xung
+bom. Neu ESP32 khong dong bo duoc cau hinh server trong hon 30 giay, firmware
+chuyen sang AI edge bang ban cau hinh da luu. Lan khoi dong ma chua gap server
+co thoi gian cho an toan 45 giay.
+
+ESP32 chi dong relay tu dong khi tat ca dieu kien sau dung:
+
+- Cau hinh cuoi co `master_enabled=true`, `auto_enabled=true` va
+  `shadow_mode=false`.
+- DHT11 va cam bien dat hop le, mau khong cu, ADC khong o muc loi 0/4095.
+- Ba mau lien tiep deu thap hon nguong bat dau, chenh le toi da 5%, mo hinh
+  Logistic Regression deu de xuat tuoi va xac suat dat nguong cau hinh.
+- Bom khong ban, khong trong thoi gian cho ngam/cooldown, chua het so xung va
+  chua cham gioi han tong thoi gian trong ngay.
+
+Moi xung edge dung `auto_pulse_seconds`. Sau xung, ESP32 cho
+`soak_seconds`, do lai va chi bom tiep neu van thieu nuoc. Sau
+`max_auto_pulses`, ESP32 bat buoc cho `cooldown_minutes`. Khi dat dat muc tieu,
+chu ky duoc xoa. Trang thai chu ky va thoi diem tuoi duoc luu NVS de reboot
+khong bo qua cooldown.
+
+Khi AI Server quay lai, ESP32 tat xung edge dang chay (neu co), dong bo cau
+hinh moi va tra quyen lap lich cho server. Dashboard ESP32 hien ro trang thai
+server, chinh sach cache, quyet dinh edge, so mau on dinh, so xung va thoi gian
+cho con lai.
+
+Nut `DUNG NGAY` khi dang o che do failover dong thoi lat khoa tam dung AI edge,
+nen bom khong tu bat lai sau vai mau. Khoa nay duoc luu NVS va chi duoc go bang
+nut `Bat lai AI du phong` tren dashboard ESP32.
 
 Do day la do an mot nguoi dung trong mang LAN, request giua ESP32 va AI Server
 khong can API key. Cac gioi han thoi gian va khoa an toan may bom van duoc kiem
@@ -54,11 +97,13 @@ tra tren ca server va firmware.
 
 ## Khoa an toan may bom
 
-- Relay OFF ngay khi boot; `master_enabled` mac dinh OFF cho den khi tai duoc
-  cau hinh hop le tu AI Server.
-- Mat/loi API cau hinh se vo hieu hoa dieu khien. Lenh STOP van luon hop le.
-- Gioi han cung trong firmware: toi da 30 giay moi lan va 60 giay moi ngay.
-  Cau hinh server chi co the giam, khong the tang hai gioi han nay.
+- Relay OFF ngay khi boot. Dieu khien tu AI Server phu thuoc `master_enabled`,
+  nhung bom thu cong cuc bo van san sang neu timer va NVS khoi tao thanh cong.
+- Mat/loi AI Server vo hieu hoa dieu khien tu xa; lenh thu cong cuc bo van
+  hoat dong va AI edge co the tiep quan neu chinh sach cuoi cho phep.
+- Lenh tuoi thu cong/tu dong co gioi han cung: toi da 30 giay moi lan va 60
+  giay moi ngay. Lenh `test` la ngoai le co chu dich: moi lan van co dinh 3
+  giay va tu ngat, nhung khong doc/ghi bo dem tuoi theo ngay.
 - Bo dem ngay duoc luu trong NVS, nen khoi dong lai ESP32 khong xoa han muc.
 - `esp_timer` one-shot ngat GPIO26 doc lap voi cac HTTP call; relay van tu tat
   dung deadline neu server cham hoac mat ket noi giua mot lan chay.
@@ -96,9 +141,13 @@ Vi du:
 
 ## Dashboard va xuat du lieu
 
-Dashboard goi API moi 2 giay, hien thi the thong so, bieu do 60 mau va bang 50
-mau gan nhat. Toi da 5.000 mau duoc luu trong `localStorage` cua trinh duyet,
-tuong duong khoang 2 gio 46 phut neu trang luon duoc mo.
+Dashboard goi API cam bien moi 2 giay, hien thi the thong so, bieu do 60 mau,
+bang 50 mau gan nhat va khu dieu khien bom cuc bo voi nut nhanh 1/3/5 giay,
+thoi gian tuy chon 1-9 giay, nut `KIEM TRA BOM` co dinh 3 giay, dem nguoc va
+`DUNG NGAY`. Nut test phai qua xac nhan va timer tu ngat, nhung khong bi chan
+boi tong thoi gian tuoi trong ngay. Toi da 5.000 mau duoc luu
+trong `localStorage` cua trinh duyet, tuong duong khoang 2 gio 46 phut neu
+trang luon duoc mo.
 
 Nut `Xuat Excel .xlsx` tao workbook OOXML truc tiep trong trinh duyet. Nut
 `Xuat CSV` tao file UTF-8 co the mo bang Excel.

@@ -17,6 +17,7 @@ const state = {
     refreshing: false,
     busy: false,
     stopBusy: false,
+    testPending: false,
   },
 };
 
@@ -352,10 +353,20 @@ async function getJson(url) {
   return response.json();
 }
 
+async function getJsonOrNull(url) {
+  const response = await fetch(url, { cache: "no-store" });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail || "HTTP " + response.status);
+  }
+  return response.json();
+}
+
 async function refresh() {
   try {
     const [prediction, history, modelInfo] = await Promise.all([
-      getJson("/api/v1/predict/all?device_id=esp32"),
+      getJsonOrNull("/api/v1/predict/all?device_id=esp32"),
       getJson("/api/v1/readings/history?device_id=esp32&limit=600"),
       getJson("/api/v1/model-info"),
     ]);
@@ -403,6 +414,44 @@ window.addEventListener("resize", () => {
 
 refresh();
 setInterval(refresh, 2000);
+
+async function resetAiSession() {
+  const confirmed = window.confirm(
+    "Reset toàn bộ phiên AI hiện tại?\n\n" +
+    "Thao tác sẽ xóa nhật ký cảm biến, lệnh/chu kỳ bơm cũ và đặt lại thời gian bơm trong ngày. " +
+    "Cấu hình mô hình và các ngưỡng an toàn vẫn được giữ. Relay phải đang TẮT."
+  );
+  if (!confirmed) return;
+
+  const button = $("reset-ai-session");
+  button.disabled = true;
+  const previousText = button.textContent;
+  button.textContent = "Đang reset…";
+  try {
+    const response = await fetch("/api/v1/system/reset-ai-session?device_id=esp32", {
+      method: "POST",
+      cache: "no-store",
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || body.accepted !== true) {
+      throw new Error(body.detail || body.error || "Không reset được phiên AI.");
+    }
+    state.history = [];
+    state.prediction = null;
+    renderCurrent();
+    renderTable();
+    drawChart();
+    showToast(`Đã reset ${Number(body.removed_readings || 0)} mẫu. AI đang thu thập dữ liệu mới.`, "success");
+    await refreshPump();
+  } catch (error) {
+    showToast(error.message || "Không reset được phiên AI.", "error");
+  } finally {
+    button.disabled = false;
+    button.textContent = previousText;
+  }
+}
+
+$("reset-ai-session").addEventListener("click", resetAiSession);
 
 // ---------------------------------------------------------------------------
 // Pump control. Sensor monitoring remains independent if the actuator API is
@@ -713,6 +762,7 @@ async function sendManualRun() {
   }
   state.pump.busy = true;
   $("pump-run").disabled = true;
+  $("pump-test").disabled = true;
   try {
     await pumpRequest("/api/v1/pump/commands", {
       method: "POST",
@@ -727,6 +777,28 @@ async function sendManualRun() {
   } finally {
     state.pump.busy = false;
     $("pump-run").disabled = !state.pump.apiAvailable;
+    $("pump-test").disabled = !state.pump.apiAvailable;
+  }
+}
+
+async function sendPumpTest() {
+  if (state.pump.busy) return;
+  state.pump.busy = true;
+  $("pump-run").disabled = true;
+  $("pump-test").disabled = true;
+  try {
+    await pumpRequest("/api/v1/pump/test?device_id=" + encodeURIComponent(PUMP_DEVICE_ID), { method: "POST" });
+    setPumpMessage("manual-help", "Đã chạy kiểm tra bơm 3 giây. Lần test này không trừ hạn mức tưới ngày.", "success");
+    showToast("Đã gửi lệnh kiểm tra bơm 3 giây.", "success");
+    await refreshPump();
+  } catch (error) {
+    setPumpMessage("manual-help", error.message, "error");
+    showToast(error.message, "error");
+  } finally {
+    state.pump.busy = false;
+    state.pump.testPending = false;
+    $("pump-run").disabled = !state.pump.apiAvailable;
+    $("pump-test").disabled = !state.pump.apiAvailable;
   }
 }
 
@@ -821,6 +893,7 @@ $("pump-config-form").addEventListener("submit", async (event) => {
 });
 
 $("pump-run").addEventListener("click", () => {
+  state.pump.testPending = false;
   const duration = Number($("manual-duration").value);
   const manualMax = Math.max(1, Math.min(9, Number(configValue(state.pump.config || {}, "manual_max_seconds", 9)) || 9));
   if (!Number.isInteger(duration) || duration < 1 || duration > manualMax) {
@@ -833,10 +906,22 @@ $("pump-run").addEventListener("click", () => {
   else if (window.confirm($("confirm-description").textContent)) sendManualRun();
 });
 
+$("pump-test").addEventListener("click", () => {
+  state.pump.testPending = true;
+  $("manual-duration").value = "3";
+  document.querySelectorAll(".preset-button").forEach((button) => button.classList.toggle("active", button.dataset.duration === "3"));
+  renderManualEstimate();
+  setText("confirm-description", "Kiểm tra bơm sẽ chạy đúng 3 giây, tự dừng trên ESP32 và không trừ hạn mức tưới ngày.");
+  const dialog = $("pump-confirm");
+  if (typeof dialog.showModal === "function") dialog.showModal();
+  else if (window.confirm($("confirm-description").textContent)) sendPumpTest();
+});
+
 $("confirm-run").addEventListener("click", (event) => {
   event.preventDefault();
   $("pump-confirm").close();
-  sendManualRun();
+  if (state.pump.testPending) sendPumpTest();
+  else sendManualRun();
 });
 
 $("pump-stop").addEventListener("click", () => {
